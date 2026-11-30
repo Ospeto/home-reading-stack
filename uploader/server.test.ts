@@ -7575,3 +7575,73 @@ describe("Novel ingest queue durability, progress and isolation (B11, B12, B13)"
     expect(queue.getJob("novel_lnori-9100-worker")?.status).toBe("pending");
   });
 });
+
+describe("Series active-reading metadata on /api/kosync/active and /api/library/groups", () => {
+  it("exposes series and seriesIndex on /api/kosync/active and activeBookId/activeIndex/activePercent on /api/library/groups", async () => {
+    const tempKosyncDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "series-meta-kosync-"));
+    const kosyncDbPath = path.join(tempKosyncDir, "kosync.db");
+    const origKosyncDb = process.env.KOSYNC_DB_PATH;
+    process.env.KOSYNC_DB_PATH = kosyncDbPath;
+
+    const knownBooks = [
+      { id: 901, title: "Spice and Wolf, Vol. 1", authors: "Isuna Hasekura", series: "Spice and Wolf", series_index: 1, cover: 1 },
+      { id: 902, title: "Spice and Wolf, Vol. 2", authors: "Isuna Hasekura", series: "Spice and Wolf", series_index: 2, cover: 1 },
+    ];
+    setServerDependenciesForTest({
+      getCalibreBooks: () => knownBooks,
+    });
+
+    const cdb = getCacheDb();
+    cdb.run(
+      "INSERT OR REPLACE INTO file_hashes (filepath, mtime, hash, book_id, title, authors, cover) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      ["/fake/spice2.epub#h", 1, "hash_spice_v2", 902, "Spice and Wolf, Vol. 2", "Isuna Hasekura", 1],
+    );
+
+    try {
+      const kdb = new Database(kosyncDbPath);
+      kdb.run(`
+        CREATE TABLE progress (
+          id INTEGER PRIMARY KEY,
+          document TEXT,
+          progress TEXT,
+          percentage REAL,
+          device TEXT,
+          device_id TEXT,
+          filename TEXT,
+          title TEXT,
+          authors TEXT,
+          timestamp INTEGER
+        );
+      `);
+      kdb.run(
+        "INSERT INTO progress (document, progress, percentage, device, device_id, filename, title, authors, timestamp) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ["hash_spice_v2", "p45", 0.45, "Paperwhite", "pw1", "Spice and Wolf 02.epub", "Spice and Wolf, Vol. 2", "Isuna Hasekura", 1794633720],
+      );
+      kdb.close();
+
+      const activeRes = await handleRequest(new Request("http://127.0.0.1:8086/api/kosync/active"));
+      expect(activeRes.status).toBe(200);
+      const activeData = (await activeRes.json()) as any[];
+      const spiceItem = activeData.find((item) => item.bookId === 902);
+      expect(spiceItem).toBeDefined();
+      expect(spiceItem.series).toBe("Spice and Wolf");
+      expect(spiceItem.seriesIndex).toBe(2);
+
+      const groupsRes = await handleRequest(new Request("http://127.0.0.1:8086/api/library/groups?by=series"));
+      expect(groupsRes.status).toBe(200);
+      const groupsData = (await groupsRes.json()) as any;
+      const spiceGroup = groupsData.groups.find((g: any) => g.name === "Spice and Wolf");
+      expect(spiceGroup).toBeDefined();
+      expect(spiceGroup.read).toBe(0);
+      expect(spiceGroup.activeBookId).toBe(902);
+      expect(spiceGroup.activeIndex).toBe(2);
+      expect(spiceGroup.activePercent).toBe(0.45);
+    } finally {
+      resetServerDependenciesForTest();
+      cdb.run("DELETE FROM file_hashes WHERE hash = ?", ["hash_spice_v2"]);
+      if (origKosyncDb !== undefined) process.env.KOSYNC_DB_PATH = origKosyncDb;
+      else delete process.env.KOSYNC_DB_PATH;
+      await fs.promises.rm(tempKosyncDir, { recursive: true, force: true });
+    }
+  });
+});
