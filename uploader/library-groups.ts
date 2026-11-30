@@ -47,6 +47,12 @@ export interface LibraryGroup {
   read: number;
   /** Book id whose cover illustrates the row. */
   coverId?: number;
+  /** Calibre id of the active in-progress volume in this series, if any. */
+  activeBookId?: number;
+  /** Series index of the active in-progress volume, when positive and finite. */
+  activeIndex?: number;
+  /** Reading percentage (0..1) of the active in-progress volume. */
+  activePercent?: number;
 }
 
 export interface LibraryGroupsResult {
@@ -100,6 +106,7 @@ export function groupBySeries(
   books: GroupableBook[],
   progress: ProgressMap,
   finishedThreshold = 0.99,
+  timestamps?: ProgressMap,
 ): LibraryGroup[] {
   const groups = new Map<
     string,
@@ -113,6 +120,10 @@ export function groupBySeries(
       nextCoverValue: number;
       /** Cover of any volume, used when nothing is unread. */
       anyCoverId?: number;
+      activeBookId?: number;
+      activeIndex?: number;
+      activePercent?: number;
+      activeTimestamp: number;
     }
   >();
 
@@ -130,6 +141,7 @@ export function groupBySeries(
         books: 0,
         read: 0,
         nextCoverValue: Infinity,
+        activeTimestamp: -Infinity,
       };
       groups.set(series, group);
     }
@@ -144,12 +156,32 @@ export function groupBySeries(
       group.read += 1;
       continue;
     }
+
+    const index = Number(book.series_index);
+    const hasPositiveIndex = Number.isFinite(index) && index > 0;
+    if (percentage > 0) {
+      const ts = timestamps ? (progressFor(timestamps, id) ?? 0) : 0;
+      const shouldReplace =
+        group.activePercent === undefined ||
+        ts > group.activeTimestamp ||
+        (ts === group.activeTimestamp && percentage > group.activePercent) ||
+        (ts === group.activeTimestamp &&
+          percentage === group.activePercent &&
+          hasPositiveIndex &&
+          (group.activeIndex === undefined || index < group.activeIndex));
+      if (shouldReplace) {
+        group.activeBookId = id;
+        group.activeIndex = hasPositiveIndex ? index : undefined;
+        group.activePercent = percentage;
+        group.activeTimestamp = ts;
+      }
+    }
+
     // The next unread volume is the lowest-index unread one. Volumes without an
     // index never displace a numbered one, so a grouped omnibus cannot hide
     // volume 3. Its cover illustrates the row, because that is the volume the
     // reader would start next.
-    const index = Number(book.series_index);
-    const value = Number.isFinite(index) && index > 0 ? index : Infinity;
+    const value = hasPositiveIndex ? index : Infinity;
     if (book.cover && value < group.nextCoverValue) {
       group.nextCoverValue = value;
       group.nextCoverId = id;
@@ -164,6 +196,13 @@ export function groupBySeries(
       books: group.books,
       read: group.read,
       coverId: group.nextCoverId ?? group.anyCoverId,
+      ...(group.activePercent !== undefined
+        ? {
+            activeBookId: group.activeBookId,
+            ...(group.activeIndex !== undefined ? { activeIndex: group.activeIndex } : {}),
+            activePercent: group.activePercent,
+          }
+        : {}),
     });
   }
   result.sort((a, b) => compareNames(a.name, b.name));
@@ -231,9 +270,10 @@ export function buildLibraryGroups(
   progress: ProgressMap,
   by: "series" | "author",
   finishedThreshold = 0.99,
+  timestamps?: ProgressMap,
 ): LibraryGroupsResult {
   const safeBooks = Array.isArray(books) ? books : [];
-  const seriesRows = groupBySeries(safeBooks, progress, finishedThreshold);
+  const seriesRows = groupBySeries(safeBooks, progress, finishedThreshold, timestamps);
   const authorRows =
     by === "author" ? groupByAuthor(safeBooks, progress, finishedThreshold) : [];
 

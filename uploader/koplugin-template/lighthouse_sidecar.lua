@@ -489,6 +489,9 @@ end
 function Sidecar.normalizeRecord(doc)
     if type(doc) ~= "table" then return nil end
 
+    local book_id = numberOf(doc.book_id) or numberOf(doc.cal_id)
+    if book_id then book_id = math.floor(book_id) end
+
     local record = {
         percent_finished = clampRatio(doc.percent_finished),
         annotations = {},
@@ -497,6 +500,8 @@ function Sidecar.normalizeRecord(doc)
         title = "",
         authors = "",
         series = "",
+        series_index = nil,
+        book_id = book_id,
         doc_pages = numberOf(doc.doc_pages),
         partial_md5 = textOf(doc.partial_md5_checksum),
     }
@@ -540,10 +545,14 @@ function Sidecar.normalizeRecord(doc)
         record.title = collapse(props.title)
         record.authors = collapse(props.authors)
         record.series = collapse(props.series)
+        record.series_index = numberOf(props.series_index)
     end
     if record.title == "" then record.title = record.stats.title end
     if record.authors == "" then record.authors = record.stats.authors end
     if record.series == "" then record.series = record.stats.series end
+    if record.series_index == nil and type(stats) == "table" then
+        record.series_index = numberOf(stats.series_index)
+    end
 
     return record
 end
@@ -772,18 +781,44 @@ end
 -- @tparam table records result of `Sidecar.scan`
 -- @treturn table { by_stem = {}, by_title = {}, records = {} }
 function Sidecar.index(records)
-    local index = { by_stem = {}, by_title = {}, records = {} }
+    local index = {
+        by_path = {},
+        by_book_id = {},
+        by_stem = {},
+        by_title = {},
+        by_title_buckets = {},
+        records = {},
+    }
     for record_index = 1, #(records or {}) do
         local record = records[record_index]
         if type(record) == "table" then
-            record.normalized_stem = Sidecar.stemKey(record.book_path)
+            local book_path = textOf(record.book_path)
+            record.normalized_stem = Sidecar.stemKey(book_path)
             record.normalized_title = Sidecar.normalize(record.title)
             record.normalized_authors = Sidecar.authorList(record.authors)
-            if record.normalized_stem ~= "" then
+            if book_path ~= "" and not index.by_path[book_path] then
+                index.by_path[book_path] = record
+            end
+            local book_id = numberOf(record.book_id) or numberOf(record.cal_id)
+            if book_id then
+                local floored = math.floor(book_id)
+                if not index.by_book_id[floored] then
+                    index.by_book_id[floored] = record
+                end
+            end
+            if record.normalized_stem ~= "" and not index.by_stem[record.normalized_stem] then
                 index.by_stem[record.normalized_stem] = record
             end
             if record.normalized_title ~= "" then
-                index.by_title[record.normalized_title] = record
+                if not index.by_title[record.normalized_title] then
+                    index.by_title[record.normalized_title] = record
+                end
+                local bucket = index.by_title_buckets[record.normalized_title]
+                if not bucket then
+                    bucket = {}
+                    index.by_title_buckets[record.normalized_title] = bucket
+                end
+                bucket[#bucket + 1] = record
             end
             index.records[#index.records + 1] = record
         end
@@ -830,12 +865,58 @@ end
 -- @tparam table index result of `Sidecar.index`
 -- @tparam table keys { stem = string, title = string, authors = table }
 -- @treturn table|nil record
+local function extractVolumeToken(text)
+    if type(text) ~= "string" or text == "" then return nil end
+    local num = text:match("%f[%w]vol%s+(%d+)%f[%W]")
+        or text:match("%f[%w]volume%s+(%d+)%f[%W]")
+        or text:match("%f[%w]book%s+(%d+)%f[%W]")
+        or text:match("%f[%w]part%s+(%d+)%f[%W]")
+    return num and tonumber(num) or nil
+end
+
+local function volumesCompatible(keys, record)
+    local key_vol = numberOf(keys.series_index)
+        or extractVolumeToken(textOf(keys.title))
+        or extractVolumeToken(textOf(keys.stem))
+    local rec_vol = numberOf(record.series_index)
+        or extractVolumeToken(textOf(record.normalized_title))
+        or extractVolumeToken(textOf(record.normalized_stem))
+    if key_vol and rec_vol then
+        return math.floor(key_vol) == math.floor(rec_vol)
+    end
+    if rec_vol and not key_vol then
+        return false
+    end
+    return true
+end
+
 function Sidecar.find(index, keys)
     if type(index) ~= "table" or type(keys) ~= "table" then return nil end
+
+    local key_book_path = textOf(keys.book_path)
+    if key_book_path ~= "" and type(index.by_path) == "table" and index.by_path[key_book_path] then
+        return index.by_path[key_book_path]
+    end
+
+    local key_book_id = numberOf(keys.book_id)
+    if key_book_id then key_book_id = math.floor(key_book_id) end
+    if key_book_id and type(index.by_book_id) == "table" and index.by_book_id[key_book_id] then
+        return index.by_book_id[key_book_id]
+    end
+
+    local function bookIdCompatible(record)
+        if not key_book_id then return true end
+        local rec_id = numberOf(record.book_id) or numberOf(record.cal_id)
+        if not rec_id then return true end
+        return math.floor(rec_id) == key_book_id
+    end
+
     local stem = textOf(keys.stem)
     if stem ~= "" and type(index.by_stem) == "table" and index.by_stem[stem] then
-        return index.by_stem[stem]
+        local by_stem = index.by_stem[stem]
+        if bookIdCompatible(by_stem) then return by_stem end
     end
+
     local title = textOf(keys.title)
     if title == "" then return nil end
     local authors = type(keys.authors) == "table" and keys.authors or {}
@@ -850,14 +931,31 @@ function Sidecar.find(index, keys)
         return Sidecar.sharesAuthor(authors, record_authors)
     end
 
-    local exact = type(index.by_title) == "table" and index.by_title[title] or nil
-    if exact and authorsAgree(exact) then return exact end
+    local bucket = type(index.by_title_buckets) == "table" and index.by_title_buckets[title] or nil
+    if type(bucket) == "table" then
+        for bucket_index = 1, #bucket do
+            local exact = bucket[bucket_index]
+            if bookIdCompatible(exact) and authorsAgree(exact) then
+                return exact
+            end
+        end
+    else
+        local exact = type(index.by_title) == "table" and index.by_title[title] or nil
+        if exact and bookIdCompatible(exact) and authorsAgree(exact) then return exact end
+    end
 
     local candidates = index.records or {}
     for record_index = 1, #candidates do
         local record = candidates[record_index]
-        if containsWholeTitle(textOf(record.normalized_stem), title)
+        local rec_title = textOf(record.normalized_title)
+        local rec_stem = textOf(record.normalized_stem)
+        local title_compatible = rec_title == ""
+            or (stem ~= "" and containsWholeTitle(stem, rec_title))
+        if title_compatible
+            and containsWholeTitle(rec_stem, title)
+            and bookIdCompatible(record)
             and authorsAgree(record)
+            and volumesCompatible(keys, record)
         then
             return record
         end

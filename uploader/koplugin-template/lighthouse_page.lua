@@ -711,7 +711,41 @@ function PageWidget:buildRow(row, height)
     local width = plan.content_w
     local gutter = math.max(plan.gap, 6)
     local right_gap = math.max(plan.gap, 6)
-    local right_w = math.max(math.floor(width * 0.16), 1)
+    local base_right_w = math.max(math.floor(width * 0.16), 1)
+    local max_right_w = math.max(math.floor(width * 0.40), base_right_w)
+    local title_px = tonumber(plan.row_title_px)
+        or Ui.rowTitlePx(plan.reading_h or plan.row_h or 88, plan.scale or 1)
+    local small_px = math.max(title_px - math.floor((plan.scale or 1) * 3), 11)
+    local value_muted = row.kind == "reading" and row.ratio == nil
+
+    local function measureRightText(value_text, text_face, bold, px)
+        if type(value_text) ~= "string" or value_text == "" then return 0 end
+        local _, chars = value_text:gsub("[^\128-\191]", "")
+        local est = math.ceil(chars * math.max(px * 0.62, 1))
+        local ok_w, probe = pcall(TextWidget.new, TextWidget, {
+            text = value_text,
+            face = text_face,
+            bold = bold == true,
+            padding = 0,
+        })
+        if ok_w and type(probe) == "table" then
+            local measured
+            if type(probe.getSize) == "function" then
+                local ok_s, size = pcall(probe.getSize, probe)
+                if ok_s and type(size) == "table" then measured = tonumber(size.w) end
+            end
+            if type(probe.free) == "function" then pcall(probe.free, probe) end
+            if measured and measured > chars * 2 then
+                return measured
+            end
+        end
+        return est
+    end
+
+    local val_w = measureRightText(row.value or "", self.faces.row_value, not value_muted, title_px)
+    local sub_w = measureRightText(row.value_sub or "", self.faces.row_small, false, small_px)
+    local right_w = math.min(math.max(base_right_w, val_w, sub_w), max_right_w)
+
     local cover_w = 0
     local cover_h = plan.reading_cover_h or height
 
@@ -745,7 +779,6 @@ function PageWidget:buildRow(row, height)
         content[#content + 1] = progressBar(filled, text_w, plan.bar)
     end
 
-    local value_muted = row.kind == "reading" and row.ratio == nil
     local value_column = VerticalGroup:new{
         align = "right",
         label(row.value or "", self.faces.row_value, {

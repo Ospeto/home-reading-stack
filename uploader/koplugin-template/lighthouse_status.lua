@@ -101,7 +101,19 @@ function Status.normalize(str)
     str = str:gsub("&apos;", "'")
     str = str:gsub("[%p%c]", " ")
     str = str:gsub("^%s+", "")
+    str = str:gsub("%s+$", "")
     return (str:gsub("%s+", " "))
+end
+
+--- Extracts a normalized filename stem ("01 - Dune.epub" -> "01 dune").
+-- @string path filename or path
+-- @treturn string
+function Status.stemKey(path)
+    if type(path) ~= "string" or path == "" then return "" end
+    local name = (path:gsub("^.*/", ""))
+    local stem = name:gsub("%.[^.]+$", "")
+    if stem == "" then stem = name end
+    return Status.normalize(stem)
 end
 
 --- Splits a KOSync authors string into a normalized list.
@@ -163,6 +175,9 @@ function Status.normalizeSession(session)
     if not book_id then book_id = Status.num(session.book_id) end
     if book_id then book_id = math.floor(book_id) end
 
+    local series_index = Status.num(session.seriesIndex)
+    if not series_index then series_index = Status.num(session.series_index) end
+
     local normalized = {
         document = Status.str(session.document),
         filename = filename,
@@ -172,9 +187,12 @@ function Status.normalizeSession(session)
         book_id = book_id,
         title = title,
         authors = authors,
+        series = Status.str(session.series),
+        series_index = series_index,
         normalized_title = Status.normalize(title),
         normalized_authors = Status.authorList(authors),
         normalized_filename = Status.normalize(filename),
+        normalized_stem = Status.stemKey(filename),
     }
     return normalized
 end
@@ -202,6 +220,7 @@ end
 -- @treturn table map book_id -> session
 function Status.indexByBookId(sessions)
     local index = {}
+    local sessions_with_id = {}
     for session_index = 1, #(sessions or {}) do
         local session = sessions[session_index]
         -- Coerced, because an index key must be a number and the comparison
@@ -210,67 +229,86 @@ function Status.indexByBookId(sessions)
         local book_id = Status.num(session.book_id)
         local timestamp = Status.num(session.timestamp) or 0
         if book_id then
+            sessions_with_id[session] = true
             local current = index[book_id]
             if not current or timestamp > (Status.num(current.timestamp) or 0) then
                 index[book_id] = session
             end
         end
     end
-    return index
+    return index, sessions_with_id
 end
 
 --- Finds the best matching session for a catalog entry.
--- Match precedence: resolved Calibre id, then filename, then title (+ author
--- overlap when both sides expose authors).
--- The book-id index is required for that first precedence rule only; pass a
--- prebuilt one (from `Status.indexByBookId`) when matching several entries
--- against the same session list, otherwise it is rebuilt for this call.
--- @tparam table entry OPDS entry (needs title, authors, book_id, download_href)
+-- Strict match precedence: resolved Calibre book_id, then filename stem, then
+-- exact normalized title + author overlap when both sides expose authors.
+-- Different known book_ids never fall through to title/stem matching, and
+-- substring matching across titles is never performed so series volumes and
+-- editions cannot collide.
+-- @tparam table entry OPDS entry (needs title, authors, book_id, optional stem/filename)
 -- @tparam table sessions normalized sessions
 -- @tparam[opt] table index result of `Status.indexByBookId(sessions)`
+-- @tparam[opt] table sessions_with_id second return value of `Status.indexByBookId(sessions)`
 -- @treturn table|nil best session
-function Status.findSession(entry, sessions, index)
+function Status.findSession(entry, sessions, index, sessions_with_id)
     if type(entry) ~= "table" or type(sessions) ~= "table" then return nil end
 
     local entry_book_id = Status.num(entry.book_id)
+    if entry_book_id then entry_book_id = math.floor(entry_book_id) end
+    local by_id = index
+    local has_id_set = sessions_with_id
+    if not by_id then
+        by_id, has_id_set = Status.indexByBookId(sessions)
+    end
     if entry_book_id then
-        local by_id = (index or Status.indexByBookId(sessions))[entry_book_id]
-        if by_id then return by_id end
+        local by_id_match = by_id[entry_book_id]
+        if by_id_match then return by_id_match end
     end
 
+    local raw_stem = Status.str(entry.stem)
+    if raw_stem == "" then raw_stem = Status.str(entry.filename) end
+    if raw_stem == "" then raw_stem = Status.str(entry.book_path) end
+    local entry_stem = raw_stem ~= "" and Status.stemKey(raw_stem) or ""
     local entry_title = Status.normalize(entry.title)
     local entry_authors = Status.authorList(entry.authors)
+    if entry_stem == "" and entry_title == "" then return nil end
+
     local best
     for session_index = 1, #sessions do
         local session = sessions[session_index]
-        -- A caller may hand in sessions it did not normalize, so every field
-        -- read here is coerced rather than trusted.
         local session_title = Status.str(session.normalized_title)
-        local session_filename = Status.str(session.normalized_filename)
+        local session_stem = Status.str(session.normalized_stem)
+        if session_stem == "" then
+            session_stem = Status.stemKey(Status.str(session.filename))
+        end
         local session_timestamp = Status.num(session.timestamp) or 0
         local session_authors = type(session.normalized_authors) == "table"
             and session.normalized_authors or {}
+        local authors_agree = #entry_authors == 0
+            or #session_authors == 0
+            or sharesAuthor(entry_authors, session_authors)
+
         local matched = false
-        if entry_title ~= "" then
-            if session_filename == entry_title
-                or session_filename == entry_title .. " epub"
-                or session_title == entry_title then
+        if authors_agree then
+            if entry_stem ~= "" and session_stem ~= "" and session_stem == entry_stem then
+                matched = true
+            elseif entry_title ~= "" and session_stem ~= "" and session_stem == entry_title then
+                matched = true
+            elseif entry_title ~= "" and session_title ~= "" and session_title == entry_title then
                 matched = true
             end
         end
-        if not matched and entry_title ~= "" and session_title ~= "" then
-            -- Tolerate "01 - Title" / "Title (Author)" style filename prefixes.
-            if session_title:find(entry_title, 1, true)
-                or entry_title:find(session_title, 1, true)
-            then
-                if #entry_authors == 0
-                    or #session_authors == 0
-                    or sharesAuthor(entry_authors, session_authors)
-                then
-                    matched = true
-                end
+
+        if matched and entry_book_id ~= nil then
+            -- Different known Calibre book ids must never cross-match by title/stem.
+            local has_other_id = has_id_set ~= nil
+                and has_id_set[session] == true
+                or (has_id_set == nil and Status.num(session.book_id) ~= nil)
+            if has_other_id then
+                matched = false
             end
         end
+
         if matched and (not best or session_timestamp > (Status.num(best.timestamp) or 0)) then
             best = session
         end
@@ -285,10 +323,10 @@ end
 -- @tparam table sessions normalized sessions
 -- @treturn table the same entries, each with an optional `.status` session
 function Status.merge(entries, sessions)
-    local by_id = Status.indexByBookId(sessions)
+    local by_id, sessions_with_id = Status.indexByBookId(sessions)
     for entry_index = 1, #(entries or {}) do
         local entry = entries[entry_index]
-        entry.status = Status.findSession(entry, sessions, by_id)
+        entry.status = Status.findSession(entry, sessions, by_id, sessions_with_id)
     end
     return entries
 end
@@ -375,17 +413,143 @@ function Status.normalizeGroups(groups)
         if type(group) == "table" then
             local name = Status.str(group.name)
             if name ~= "" then
+                local active_book_id = Status.num(group.activeBookId)
+                    or Status.num(group.active_book_id)
+                if active_book_id then active_book_id = math.floor(active_book_id) end
+                local active_index = Status.num(group.activeIndex)
+                    or Status.num(group.active_index)
+                if active_index and active_index <= 0 then active_index = nil end
+                local active_pct = Status.num(group.activePercent)
+                    or Status.num(group.active_percent)
+                if active_pct then
+                    active_pct = Status.clampPercentage(active_pct)
+                    if active_pct <= 0 or active_pct >= 0.99 then active_pct = nil end
+                end
                 list[#list + 1] = {
                     name = name,
                     author = Status.str(group.author),
                     books = Status.num(group.books),
                     read = Status.num(group.read),
                     coverId = Status.num(group.coverId),
+                    activeBookId = active_book_id,
+                    activeIndex = active_index,
+                    activePercent = active_pct,
                 }
             end
         end
     end
     return list
+end
+
+--- Merges server active sessions and local device records (live open book >
+-- local sidecars > server grouping metadata) onto series grouping rows.
+-- Returns a fresh list with shallow-copied rows so cached server groupings stay
+-- pure.
+-- @tparam table groups normalized series groups
+-- @tparam[opt] table sessions normalized /api/kosync/active sessions
+-- @tparam[opt] table local_records local sidecar records (live open book first)
+-- @treturn table merged series groups
+function Status.mergeSeriesGroups(groups, sessions, local_records)
+    if type(groups) ~= "table" then return {} end
+    local merged = {}
+    local by_series = {}
+    local by_active_book_id = {}
+
+    for group_index = 1, #groups do
+        local src = groups[group_index]
+        if type(src) == "table" then
+            local copy = {}
+            for key, value in pairs(src) do copy[key] = value end
+            merged[#merged + 1] = copy
+            local norm = Status.normalize(copy.name)
+            if norm ~= "" and not by_series[norm] then
+                by_series[norm] = copy
+            end
+            local abid = Status.num(copy.activeBookId)
+            if abid then
+                by_active_book_id[math.floor(abid)] = copy
+            end
+        end
+    end
+
+    if type(sessions) == "table" then
+        for session_index = 1, #sessions do
+            local session = sessions[session_index]
+            if type(session) == "table" then
+                local s_series = Status.normalize(session.series)
+                local s_book_id = Status.num(session.book_id)
+                if s_book_id then s_book_id = math.floor(s_book_id) end
+                local target = (s_series ~= "" and by_series[s_series])
+                    or (s_book_id and by_active_book_id[s_book_id])
+                    or nil
+                if target then
+                    local pct = Status.clampPercentage(Status.num(session.percentage))
+                    if pct > 0 and pct < 0.99 then
+                        if target.activePercent == nil
+                            or (s_book_id ~= nil and target.activeBookId == s_book_id)
+                        then
+                            target.activePercent = pct
+                            local s_idx = Status.num(session.series_index)
+                            if s_idx and s_idx > 0 then target.activeIndex = s_idx end
+                            if s_book_id then target.activeBookId = s_book_id end
+                            target.active_source = "server"
+                        end
+                    elseif pct >= 0.99 and s_book_id and target.activeBookId == s_book_id then
+                        local books_total = Status.num(target.books) or 0
+                        local read_total = Status.num(target.read) or 0
+                        target.read = math.min(read_total + 1, books_total > 0 and books_total or (read_total + 1))
+                        target.activePercent = nil
+                        target.activeIndex = nil
+                        target.activeBookId = nil
+                    end
+                end
+            end
+        end
+    end
+
+    if type(local_records) == "table" then
+        for record_index = 1, #local_records do
+            local record = local_records[record_index]
+            if type(record) == "table" then
+                local r_series = Status.normalize(record.series)
+                local r_book_id = Status.num(record.book_id)
+                if r_book_id then r_book_id = math.floor(r_book_id) end
+                local target = (r_series ~= "" and by_series[r_series])
+                    or (r_book_id and by_active_book_id[r_book_id])
+                    or nil
+                if target then
+                    local raw_pct = Status.num(record.percent_finished)
+                    if raw_pct then
+                        local pct = Status.clampPercentage(raw_pct)
+                        local is_live = record.is_live == true
+                        if pct > 0 and pct < 0.99 then
+                            if target.active_source ~= "live" and (is_live or target.active_source ~= "device") then
+                                target.activePercent = pct
+                                local r_idx = Status.num(record.series_index)
+                                if r_idx and r_idx > 0 then
+                                    target.activeIndex = r_idx
+                                elseif r_book_id and target.activeBookId ~= r_book_id then
+                                    target.activeIndex = nil
+                                end
+                                if r_book_id then target.activeBookId = r_book_id end
+                                target.active_source = is_live and "live" or "device"
+                            end
+                        elseif pct >= 0.99 and r_book_id and target.activeBookId == r_book_id then
+                            local books_total = Status.num(target.books) or 0
+                            local read_total = Status.num(target.read) or 0
+                            target.read = math.min(read_total + 1, books_total > 0 and books_total or (read_total + 1))
+                            target.activePercent = nil
+                            target.activeIndex = nil
+                            target.activeBookId = nil
+                            target.active_source = is_live and "live" or "device"
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    return merged
 end
 
 return Status

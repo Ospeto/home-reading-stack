@@ -2802,7 +2802,9 @@ function resolveOpdsFilter(
  * so `filter=unread` degrades to no filtering instead of silently declaring the
  * whole library unread.
  */
-function getOpdsProgressByBookId(books: any[]): Map<number, number> | null {
+function getOpdsProgressAndTimestampsByBookId(
+  books: any[],
+): { progress: Map<number, number>; timestamps: Map<number, number> } | null {
   if (!fs.existsSync(getKosyncDbPath())) return null;
 
   const hashToBookId = new Map<string, number>();
@@ -2811,17 +2813,26 @@ function getOpdsProgressByBookId(books: any[]): Map<number, number> | null {
   }
 
   return withKosyncDb((db) => {
-    const rows = db.query("SELECT document, percentage FROM progress").all() as any[];
-    const byBook = new Map<number, number>();
+    const rows = db.query("SELECT document, percentage, timestamp FROM progress").all() as any[];
+    const progress = new Map<number, number>();
+    const timestamps = new Map<number, number>();
     for (const row of rows) {
       const bookId = hashToBookId.get(String(row?.document ?? ""));
       if (bookId === undefined) continue;
       const ratio = normalizePercentage(row?.percentage);
-      const previous = byBook.get(bookId);
-      if (previous === undefined || ratio > previous) byBook.set(bookId, ratio);
+      const previous = progress.get(bookId);
+      if (previous === undefined || ratio > previous) progress.set(bookId, ratio);
+      const ts = Number(row?.timestamp);
+      if (Number.isFinite(ts) && ts > (timestamps.get(bookId) ?? -Infinity)) {
+        timestamps.set(bookId, ts);
+      }
     }
-    return byBook;
+    return { progress, timestamps };
   }, { readonly: true });
+}
+
+function getOpdsProgressByBookId(books: any[]): Map<number, number> | null {
+  return getOpdsProgressAndTimestampsByBookId(books)?.progress ?? null;
 }
 
 export function getBookPath(bookId: number): string | null {
@@ -3636,6 +3647,10 @@ function getKosyncProgress() {
             getCalibreHashMap();
 
           let refreshedIndex = false;
+          const bookById = new Map<number, any>();
+          for (const b of books) {
+            if (typeof b?.id === "number") bookById.set(b.id, b);
+          }
 
           return rows.map((r) => {
             let displayTitle = r.title || r.filename;
@@ -3766,6 +3781,14 @@ function getKosyncProgress() {
             const normalizedRatio = rawPct > 1 ? rawPct / 100 : rawPct;
             const percentage = Math.max(0, Math.min(1, normalizedRatio));
 
+            const matchedBook = bookId !== null ? bookById.get(bookId) : undefined;
+            const seriesName = matchedBook?.series ? cleanString(matchedBook.series) : undefined;
+            const rawSeriesIndex = matchedBook?.series_index != null ? Number(matchedBook.series_index) : undefined;
+            const seriesIndex =
+              rawSeriesIndex !== undefined && Number.isFinite(rawSeriesIndex) && rawSeriesIndex > 0
+                ? rawSeriesIndex
+                : undefined;
+
             return {
               ...r,
               percentage,
@@ -3773,6 +3796,8 @@ function getKosyncProgress() {
               displayAuthors: cleanString(displayAuthors) || "Unknown Author",
               bookId,
               cover,
+              ...(seriesName ? { series: seriesName } : {}),
+              ...(seriesIndex !== undefined ? { seriesIndex } : {}),
             };
           });
         },
@@ -5204,8 +5229,15 @@ async function handleRequestCore(
     const by: "series" | "author" =
       requested === "author" || requested === "authors" ? "author" : "series";
     const groupedBooks = getCalibreBooks();
-    const progress = getOpdsProgressByBookId(groupedBooks) ?? new Map<number, number>();
-    const payload = buildLibraryGroups(groupedBooks, progress, by, OPDS_FINISHED_THRESHOLD);
+    const progressState = getOpdsProgressAndTimestampsByBookId(groupedBooks);
+    const progress = progressState?.progress ?? new Map<number, number>();
+    const payload = buildLibraryGroups(
+      groupedBooks,
+      progress,
+      by,
+      OPDS_FINISHED_THRESHOLD,
+      progressState?.timestamps,
+    );
     const jsonBody = JSON.stringify(payload);
     const groupsEtag = `"${crypto.createHash("sha1").update(jsonBody).digest("hex").slice(0, 16)}"`;
     const groupHeaders: Record<string, string> = {

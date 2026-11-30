@@ -185,4 +185,38 @@ describe("library groupings: payload and edge cases", () => {
     expect(splitAuthors("")).toEqual([]);
     expect(splitAuthors(null)).toEqual([]);
   });
+
+  it("emits activeBookId, activeIndex, and activePercent for in-progress series volumes", () => {
+    const groups = groupBySeries(
+      [
+        { id: 50, title: "Vol 1", authors: "Auth", series: "ActiveZero", series_index: 1, cover: true },
+        { id: 51, title: "Vol 2", authors: "Auth", series: "ActiveZero", series_index: 2, cover: true },
+        { id: 52, title: "Vol 3", authors: "Auth", series: "ActiveZero", series_index: 3, cover: true },
+      ],
+      new Map([
+        [51, 0.45],
+        [52, 0.12],
+      ]),
+      FINISHED,
+      new Map([
+        [51, 1794633700],
+        [52, 1794633800],
+      ]),
+    );
+    expect(groups).toHaveLength(1);
+    expect(groups[0].read).toBe(0);
+    expect(groups[0].activeBookId).toBe(52);
+    expect(groups[0].activeIndex).toBe(3);
+    expect(groups[0].activePercent).toBe(0.12);
+
+    const spice = groupBySeries(BOOKS, PROGRESS, FINISHED).find((g) => g.name === "Spice and Wolf")!;
+    expect(spice.activeBookId).toBe(3);
+    expect(spice.activeIndex).toBe(3);
+    expect(spice.activePercent).toBe(0.4);
+
+    const witcher = groupBySeries(BOOKS, PROGRESS, FINISHED).find((g) => g.name === "The Witcher")!;
+    expect(witcher.activeBookId).toBeUndefined();
+    expect(witcher.activeIndex).toBeUndefined();
+    expect(witcher.activePercent).toBeUndefined();
+  });
 });

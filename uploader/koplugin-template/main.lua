@@ -1351,6 +1351,7 @@ function LightHouse:init()
     -- Where the reader is, one entry per level; `lighthouse_nav.lua` owns the
     -- rules and `LightHouse:goUp()` is the only thing that walks it back.
     self.nav = {}
+    self._single_book_records = {}
     self.ui.menu:registerToMainMenu(self)
 end
 
@@ -1573,6 +1574,208 @@ end
 -- "no local data", never a raised error on screen.
 -- @boolean[opt] force re-walk the device instead of using the cached scan
 -- @treturn table array of sidecar records
+local function ownershipBookIdMap()
+    local by_path = {}
+    local records = Ownership.load(G_reader_settings)
+    for index = 1, #records do
+        local item = records[index]
+        local id_num = Status.num(type(item.id) == "string" and item.id:match("^id:(%d+)$") or nil)
+        if id_num and Status.str(item.path) ~= "" then
+            by_path[item.path] = math.floor(id_num)
+        end
+    end
+    return by_path
+end
+
+local function annotateRecordBookId(record, by_path)
+    if type(record) ~= "table" then return end
+    if Status.num(record.book_id) ~= nil then return end
+    local book_path = Status.str(record.book_path)
+    if book_path ~= "" and type(by_path) == "table" and by_path[book_path] then
+        record.book_id = by_path[book_path]
+    end
+end
+
+--- Reads the currently open book's live progress directly from KOReader's
+-- `self.ui` / `self.ui.document`, without touching the filesystem.
+-- @treturn table|nil normalized live reading record
+function LightHouse:liveOpenBookRecord()
+    local ui = self.ui
+    local doc = type(ui) == "table" and ui.document or nil
+    if type(doc) ~= "table" or doc == self._last_closed_doc then return nil end
+    local book_path = Status.str(doc.file)
+    if book_path == "" then return nil end
+
+    local current_page
+    if type(ui.getCurrentPage) == "function" then
+        local ok_page, page_val = pcall(ui.getCurrentPage, ui)
+        if ok_page then current_page = Status.num(page_val) end
+    end
+    if not current_page and type(ui.rolling) == "table" then
+        current_page = Status.num(ui.rolling.current_page)
+    end
+    if not current_page and type(ui.paging) == "table" then
+        current_page = Status.num(ui.paging.current_page)
+    end
+    if not current_page and type(ui.view) == "table" and type(ui.view.state) == "table" then
+        current_page = Status.num(ui.view.state.page)
+    end
+    if not current_page then
+        current_page = Status.num(doc.current_page)
+    end
+
+    local total_pages
+    if type(doc.getPageCount) == "function" then
+        local ok_count, count_val = pcall(doc.getPageCount, doc)
+        if ok_count then total_pages = Status.num(count_val) end
+    end
+    if not total_pages then
+        total_pages = Status.num(doc.page_count) or Status.num(doc.doc_pages)
+    end
+
+    local live_pct
+    if current_page and total_pages and total_pages > 0 and current_page >= 0 then
+        live_pct = Status.clampPercentage(current_page / total_pages)
+    end
+    if live_pct == nil then
+        local explicit = Status.num(ui.percent_finished) or Status.num(doc.percent_finished)
+        if explicit == nil and type(ui.doc_settings) == "table" and type(ui.doc_settings.readSetting) == "function" then
+            local ok_set, pct_val = pcall(ui.doc_settings.readSetting, ui.doc_settings, "percent_finished")
+            if ok_set then explicit = Status.num(pct_val) end
+        end
+        if explicit ~= nil then
+            live_pct = Status.clampPercentage(explicit)
+        end
+    end
+
+    local props
+    if type(doc.getProps) == "function" then
+        local ok_props, doc_props = pcall(doc.getProps, doc)
+        if ok_props and type(doc_props) == "table" then props = doc_props end
+    end
+    if not props and type(doc.props) == "table" then
+        props = doc.props
+    end
+    if not props and type(ui.doc_settings) == "table" and type(ui.doc_settings.readSetting) == "function" then
+        local ok_props, saved_props = pcall(ui.doc_settings.readSetting, ui.doc_settings, "doc_props")
+        if ok_props and type(saved_props) == "table" then props = saved_props end
+    end
+
+    local existing = nil
+    if type(self._single_book_records) == "table" and type(self._single_book_records[book_path]) == "table" then
+        existing = self._single_book_records[book_path]
+    elseif type(self.local_index) == "table" and type(self.local_index.by_path) == "table" then
+        existing = self.local_index.by_path[book_path]
+    end
+
+    local title = Status.str(props and props.title)
+    if title == "" and existing then title = Status.str(existing.title) end
+    local authors = Status.str(props and props.authors)
+    if authors == "" and existing then authors = Status.str(existing.authors) end
+    local series = Status.str(props and props.series)
+    if series == "" and existing then series = Status.str(existing.series) end
+    local series_index = Status.num(props and props.series_index)
+    if not series_index and existing then series_index = Status.num(existing.series_index) end
+
+    local book_id = Status.num(doc.book_id)
+    if not book_id and existing then book_id = Status.num(existing.book_id) end
+    if not book_id then book_id = ownershipBookIdMap()[book_path] end
+    if book_id then book_id = math.floor(book_id) end
+
+    if live_pct == nil and existing then
+        live_pct = Status.num(existing.percent_finished)
+    end
+
+    local annotations = existing and type(existing.annotations) == "table" and existing.annotations or {}
+    return {
+        book_path = book_path,
+        percent_finished = live_pct,
+        title = title,
+        authors = authors,
+        series = series,
+        series_index = series_index,
+        book_id = book_id,
+        doc_pages = total_pages or (existing and existing.doc_pages or nil),
+        modified = os.time(),
+        sidecar_modified = existing and (Status.num(existing.sidecar_modified) or Status.num(existing.modified)) or nil,
+        sidecar_percent = existing and (Status.num(existing.sidecar_percent) or Status.num(existing.percent_finished)) or nil,
+        annotations = annotations,
+        annotation_count = #annotations,
+        normalized_stem = Sidecar.stemKey(book_path),
+        normalized_title = Status.normalize(title),
+        normalized_authors = Sidecar.authorList(authors),
+        is_live = true,
+    }
+end
+
+--- Updates or invalidates ONLY one book's local record without rescanning
+-- all `.sdr` directories.
+-- @string book_path
+-- @tparam[opt] table options { live_record = table, read_sidecar = boolean }
+-- @treturn table|nil updated record
+function LightHouse:updateLocalBookRecord(book_path, options)
+    local path = Status.str(book_path)
+    if path == "" then return nil end
+    options = type(options) == "table" and options or {}
+
+    local live_record = type(options.live_record) == "table" and options.live_record or nil
+    local sidecar_record = nil
+    if options.read_sidecar ~= false then
+        local ok_read, read_rec = pcall(Sidecar.read, path)
+        if ok_read and type(read_rec) == "table" then
+            sidecar_record = read_rec
+        end
+    end
+
+    local merged = nil
+    if sidecar_record and live_record then
+        merged = {}
+        for key, value in pairs(sidecar_record) do merged[key] = value end
+        if Status.num(live_record.percent_finished) ~= nil then
+            merged.percent_finished = live_record.percent_finished
+        end
+        if Status.str(live_record.title) ~= "" then merged.title = live_record.title end
+        if Status.str(live_record.authors) ~= "" then merged.authors = live_record.authors end
+        if Status.str(live_record.series) ~= "" then merged.series = live_record.series end
+        if Status.num(live_record.series_index) ~= nil then merged.series_index = live_record.series_index end
+        if Status.num(live_record.book_id) ~= nil then merged.book_id = live_record.book_id end
+        merged.is_live = live_record.is_live
+        merged.modified = Status.num(live_record.modified) or merged.modified
+        merged.sidecar_modified = Status.num(sidecar_record.modified)
+        merged.sidecar_percent = Status.num(sidecar_record.percent_finished)
+    else
+        merged = live_record or sidecar_record
+    end
+
+    self._single_book_records = self._single_book_records or {}
+    if merged then
+        annotateRecordBookId(merged, ownershipBookIdMap())
+        self._single_book_records[path] = merged
+    else
+        self._single_book_records[path] = false
+    end
+
+    if type(self.local_scan) == "table" then
+        local updated_scan = {}
+        if merged then
+            updated_scan[#updated_scan + 1] = merged
+        end
+        for index = 1, #self.local_scan do
+            local existing = self.local_scan[index]
+            if type(existing) == "table" and Status.str(existing.book_path) ~= path then
+                updated_scan[#updated_scan + 1] = existing
+            end
+        end
+        Sidecar.sortRecords(updated_scan)
+        self.local_scan = updated_scan
+        self.local_index = Sidecar.index(updated_scan)
+    end
+
+    self._reading_shelf = nil
+    self._highlight_groups = nil
+    return merged
+end
+
 function LightHouse:localRecords(force)
     if self.local_scan and not force then return self.local_scan end
     local options = { dirs = self:localSearchDirs() }
@@ -1591,9 +1794,60 @@ function LightHouse:localRecords(force)
         logger.warn("LightHouse: local sidecar scan failed:", tostring(records))
         records = {}
     end
-    self.local_scan = records
-    self.local_index = Sidecar.index(records)
-    return records
+
+    local by_path = ownershipBookIdMap()
+    local single_overrides = (not force and type(self._single_book_records) == "table")
+        and self._single_book_records or {}
+    local merged_records = {}
+    local seen_paths = {}
+    for index = 1, #records do
+        local rec = records[index]
+        local rec_path = type(rec) == "table" and Status.str(rec.book_path) or ""
+        if rec_path ~= "" then
+            local override = single_overrides[rec_path]
+            if override == false then
+                seen_paths[rec_path] = true
+            elseif type(override) == "table" then
+                annotateRecordBookId(override, by_path)
+                merged_records[#merged_records + 1] = override
+                seen_paths[rec_path] = true
+            else
+                annotateRecordBookId(rec, by_path)
+                merged_records[#merged_records + 1] = rec
+                seen_paths[rec_path] = true
+            end
+        end
+    end
+    for override_path, override in pairs(single_overrides) do
+        if type(override) == "table" and not seen_paths[override_path] then
+            annotateRecordBookId(override, by_path)
+            merged_records[#merged_records + 1] = override
+        end
+    end
+    Sidecar.sortRecords(merged_records)
+
+    self.local_scan = merged_records
+    self.local_index = Sidecar.index(merged_records)
+    return merged_records
+end
+
+--- Local records with the live open book placed first when one is open.
+-- Never forces a full `.sdr` scan.
+-- @boolean[opt] force
+-- @treturn table
+function LightHouse:localRecordsWithLive(force)
+    local records = self:localRecords(force)
+    local live = self:liveOpenBookRecord()
+    if not live then return records end
+    local combined = { live }
+    local live_path = Status.str(live.book_path)
+    for index = 1, #(records or {}) do
+        local rec = records[index]
+        if type(rec) == "table" and Status.str(rec.book_path) ~= live_path then
+            combined[#combined + 1] = rec
+        end
+    end
+    return combined
 end
 
 --- The matching index for the current scan, built on demand.
@@ -1633,6 +1887,12 @@ end
 -- @tparam table keys { stem = string, title = string, authors = table }
 -- @treturn table|nil sidecar record
 function LightHouse:localRecordFor(keys)
+    local live = self:liveOpenBookRecord()
+    if live then
+        local live_index = Sidecar.index({ live })
+        local live_match = Sidecar.find(live_index, keys)
+        if live_match then return live_match end
+    end
     return Sidecar.find(self:localIndex(), keys)
 end
 
@@ -1642,11 +1902,18 @@ end
 -- @treturn table|nil local record when this book is on this device
 function LightHouse:applyLocalToSession(session)
     if type(session) ~= "table" then return nil end
+    local owned_path = Ownership.resolve(G_reader_settings, session, function(path)
+        return Sidecar.bookExists(path)
+    end)
+    local stem_source = owned_path or Status.str(session.filename)
     local record = self:localRecordFor{
-        stem = Sidecar.stemKey(session.filename),
+        book_id = Status.num(session.book_id),
+        book_path = owned_path or Status.str(session.book_path),
+        stem = Sidecar.stemKey(stem_source),
         title = Status.normalize(session.title),
         authors = type(session.normalized_authors) == "table"
             and session.normalized_authors or {},
+        series_index = Status.num(session.series_index),
     }
     if not record then return nil end
     session.local_record = record
@@ -1668,10 +1935,17 @@ end
 -- @treturn table|nil local record when this book is on this device
 function LightHouse:applyLocalToEntry(entry)
     if type(entry) ~= "table" then return nil end
+    local owned_path = Ownership.resolve(G_reader_settings, entry, function(path)
+        return Sidecar.bookExists(path)
+    end)
+    local stem_source = owned_path or buildFilename(entry)
     local record = self:localRecordFor{
-        stem = Sidecar.stemKey(buildFilename(entry)),
+        book_id = Status.num(entry.book_id),
+        book_path = owned_path,
+        stem = Sidecar.stemKey(stem_source),
         title = Status.normalize(entry.title),
         authors = Status.authorList(entry.authors),
+        series_index = Status.num(entry.series_index),
     }
     if not record then return nil end
     entry.local_record = record
@@ -2669,12 +2943,10 @@ function LightHouse:openBookDetails(entry)
             )
         end
     end
-    if type(target.local_record) ~= "table" then
-        pcall(function()
-            self:localRecords()
-            self:applyLocalToEntry(target)
-        end)
-    end
+    pcall(function()
+        self:localRecords()
+        self:applyLocalToEntry(target)
+    end)
     local title = Ui.rowTitle(target.title)
     if title == "" then title = _("Untitled") end
     local local_path = self:localBookPathFor(target)
@@ -4186,7 +4458,7 @@ function LightHouse:openLibrary(options)
     }
 
     if mode == "books" and filter == "on_device" then
-        local records = self:localRecords(options.refresh == true) or {}
+        local records = self:localRecordsWithLive(options.refresh == true) or {}
         local local_entries = {}
         local q_lower = query:lower()
         for idx = 1, #records do
@@ -4194,6 +4466,7 @@ function LightHouse:openLibrary(options)
             local bp = type(rec) == "table" and Status.str(rec.book_path) or ""
             if bp ~= "" and Sidecar.bookExists(bp) then
                 local bid = Status.num(rec.book_id) or Status.num(rec.cal_id)
+                local rec_pct = Status.num(rec.percent_finished) or Status.num(rec.percentage)
                 local entry = {
                     book_id = bid,
                     title = Status.str(rec.title, Sidecar.fileName(bp)),
@@ -4203,8 +4476,12 @@ function LightHouse:openLibrary(options)
                     local_path = bp,
                     local_record = rec,
                     on_device = true,
-                    status = Status.num(rec.percentage)
-                        and { percentage = Status.num(rec.percentage), device = Status.str(rec.device, "Kindle") }
+                    status = rec_pct
+                        and {
+                            percentage = Status.clampPercentage(rec_pct),
+                            device = Status.str(rec.device, "Kindle"),
+                            progress_source = "device",
+                        }
                         or nil,
                 }
                 if q_lower == ""
@@ -4254,6 +4531,15 @@ function LightHouse:openLibrary(options)
             local feed = cloneFeedForRender(raw_feed)
             if #feed.entries == 0 then
                 return { feed = feed }
+            end
+            for entry_index = 1, #feed.entries do
+                local entry = feed.entries[entry_index]
+                if type(entry) == "table" and Status.str(entry.stem) == "" then
+                    local owned_path = Ownership.resolve(G_reader_settings, entry, function(book_file)
+                        return Sidecar.bookExists(book_file)
+                    end)
+                    entry.stem = Sidecar.stemKey(owned_path or buildFilename(entry))
+                end
             end
             local sessions, shelf_err = self:shelfSessions(true)
             if sessions then
@@ -4399,6 +4685,11 @@ function LightHouse:openLibrary(options)
             return
         end
         context.groups = grouping.groups
+        if mode == "series" then
+            local sessions = self:shelfSessions(true)
+            local local_recs = self:localRecordsWithLive(options.refresh == true)
+            context.groups = Status.mergeSeriesGroups(grouping.groups, sessions, local_recs)
+        end
         context.totals = grouping.totals
         -- A refresh after books were deleted from the web app can land on a page
         -- that no longer exists: clamp to the last page the document has, so the
@@ -4746,7 +5037,7 @@ function LightHouse:showReading(options)
     if not cached then
         local configured = Client.isConfigured(config)
         local online = NetworkMgr:isOnline()
-        local local_records = self:localRecords(options.refresh == true)
+        local local_records = self:localRecordsWithLive(options.refresh == true)
 
         if #local_records == 0 then
             if not configured then
@@ -5523,21 +5814,78 @@ function LightHouse:onNetworkConnected()
     end)
 end
 
+--- KOReader event hook: updates ONLY the currently opened book's local record
+-- from `self.ui.document` without rescanning all `.sdr` directories.
+function LightHouse:onReaderReady()
+    local doc = self.ui and self.ui.document
+    if type(doc) ~= "table" then return end
+    if self._last_closed_doc == doc then
+        self._last_closed_doc = nil
+    end
+    local live_record = self:liveOpenBookRecord()
+    if live_record then
+        self:updateLocalBookRecord(live_record.book_path, {
+            live_record = live_record,
+            read_sidecar = true,
+        })
+    end
+end
+
+LightHouse.onBookOpen = LightHouse.onReaderReady
+
 --- Non-blocking hook called by KOReader when a reader closes a document.
--- Schedules work slightly after close so KOReader flushes the sidecar first
--- and closing never stalls. Queues unsynced highlights offline into the outbox
--- and runs next-volume suggestion (local sibling check works even offline).
+-- Updates/invalidates ONLY this single book's local record (no full `.sdr`
+-- rescan), then schedules post-flush sidecar read, optional highlight auto-sync,
+-- and next-volume suggestion.
 function LightHouse:onCloseDocument()
     local doc = self.ui and self.ui.document
     local book_path = doc and doc.file
     if type(book_path) ~= "string" or book_path == "" then return end
-    if not self:autoSyncHighlightsEnabled() and not self:nextVolumePromptEnabled() then
-        return
+
+    local live_record = self:liveOpenBookRecord()
+    local pre_close_record = (type(self._single_book_records) == "table" and type(self._single_book_records[book_path]) == "table")
+        and self._single_book_records[book_path]
+        or (type(self.local_index) == "table" and type(self.local_index.by_path) == "table" and self.local_index.by_path[book_path] or nil)
+    local pre_close_modified = type(pre_close_record) == "table"
+        and (Status.num(pre_close_record.sidecar_modified) or Status.num(pre_close_record.modified))
+        or nil
+    local pre_close_percent = type(pre_close_record) == "table"
+        and (Status.num(pre_close_record.sidecar_percent) or Status.num(pre_close_record.percent_finished))
+        or nil
+
+    self._last_closed_doc = doc
+    if live_record then
+        self:updateLocalBookRecord(book_path, {
+            live_record = live_record,
+            read_sidecar = false,
+        })
     end
 
     UIManager:scheduleIn(0.5, function()
         pcall(function()
-            local record = Sidecar.read(book_path)
+            local ok_read, sidecar_record = pcall(Sidecar.read, book_path)
+            local record = (ok_read and type(sidecar_record) == "table") and sidecar_record or nil
+            if record then
+                if live_record and Status.num(live_record.percent_finished) ~= nil then
+                    local rec_mod = Status.num(record.modified)
+                    local rec_pct = Status.num(record.percent_finished)
+                    local sidecar_unchanged = pre_close_modified ~= nil
+                        and (rec_mod == nil or rec_mod <= pre_close_modified)
+                        and (rec_pct == nil or rec_pct == pre_close_percent)
+                    if rec_pct == nil or sidecar_unchanged then
+                        record.percent_finished = live_record.percent_finished
+                    end
+                end
+                self:updateLocalBookRecord(book_path, {
+                    live_record = record,
+                    read_sidecar = false,
+                })
+            else
+                self:updateLocalBookRecord(book_path, {
+                    live_record = live_record,
+                    read_sidecar = false,
+                })
+            end
             if not record then return end
             if self:autoSyncHighlightsEnabled() and Client.isConfigured(config) then
                 if NetworkMgr:isOnline() then

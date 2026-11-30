@@ -428,6 +428,41 @@ local storage_empty = Views.storageModel({
 }, {}, { page = 1, page_size = 5 })
 print("storage_empty_right=" .. flat(storage_empty.subline.right))
 
+-- Active series display and precedence ------------------------------------
+local active_idx_row = Views.seriesRow({
+  name = "The Witcher", author = "Andrzej Sapkowski", books = 8, read = 0, coverId = 13,
+  activeBookId = 60, activeIndex = 2, activePercent = 0.45,
+})
+local active_unnumbered_row = Views.seriesRow({
+  name = "Monogatari", author = "Nisio Isin", books = 5, read = 0, coverId = 14,
+  activeBookId = 70, activePercent = 0.45,
+})
+local partial_with_active = Views.seriesRow({
+  name = "Spice and Wolf", author = "Isuna Hasekura", books = 8, read = 2, coverId = 12,
+  activeBookId = 13, activeIndex = 3, activePercent = 0.45,
+})
+print("active_idx_row=" .. flat(active_idx_row.value) .. "//" .. flat(active_idx_row.value_sub) .. "//" .. flat(active_idx_row.ratio))
+print("active_unnumbered_row=" .. flat(active_unnumbered_row.value) .. "//" .. flat(active_unnumbered_row.value_sub) .. "//" .. flat(active_unnumbered_row.ratio))
+print("partial_with_active=" .. flat(partial_with_active.secondary) .. "//" .. flat(partial_with_active.value) .. "//" .. flat(partial_with_active.value_sub))
+
+local base_groups = Status.normalizeGroups({
+  { name = "The Witcher", author = "Andrzej Sapkowski", books = 8, read = 0, coverId = 13, activeBookId = 60, activeIndex = 2, activePercent = 0.25 },
+  { name = "Overlord", author = "Kugane Maruyama", books = 16, read = 0, coverId = 21 },
+  { name = "Dune", author = "Frank Herbert", books = 6, read = 0, coverId = 31, activeBookId = 31, activeIndex = 1, activePercent = 0.80 },
+})
+local server_sessions = Status.normalizeSessions({
+  { bookId = 22, series = "Overlord", seriesIndex = 2, percentage = 0.35, timestamp = 1794633700, title = "Overlord, Vol. 2", authors = "Kugane Maruyama", filename = "Overlord 02.epub" },
+})
+local local_recs = {
+  { book_id = 60, series = "The Witcher", series_index = 2, percent_finished = 0.72, is_live = true },
+  { book_id = 60, series = "The Witcher", series_index = 2, percent_finished = 0.50 },
+  { book_id = 31, series = "Dune", series_index = 1, percent_finished = 1.0 },
+}
+local merged_groups = Status.mergeSeriesGroups(base_groups, server_sessions, local_recs)
+print("merged_witcher=" .. flat(merged_groups[1].activePercent) .. "//" .. flat(merged_groups[1].activeIndex))
+print("merged_overlord=" .. flat(merged_groups[2].activePercent) .. "//" .. flat(merged_groups[2].activeIndex))
+print("merged_dune=" .. flat(merged_groups[3].read) .. "//" .. flat(merged_groups[3].activePercent))
+
 print("OK")
 `;
 
@@ -724,5 +759,16 @@ describe("plugin Phase 3 view models", () => {
     expect(out.storage_sub_right).toBe("142 MB in 2 finished books");
     expect(out.storage_row1).toBe("Huge Done:140 MB:delete_local_book:2");
     expect(out.storage_empty_right).toBe("No finished books on device");
+  });
+
+  it("renders active in-progress series rows and obeys live > local > server precedence", () => {
+    if (!LUA_BINARY) return;
+    const out = runHarness();
+    expect(out.active_idx_row).toBe("#2 · 45%//0 / 8//0.45");
+    expect(out.active_unnumbered_row).toBe("Reading · 45%//0 / 5//0.45");
+    expect(out.partial_with_active).toBe("Isuna Hasekura · 8 books · 2 read · #3 · 45%//25%//2 / 8");
+    expect(out.merged_witcher).toBe("0.72//2");
+    expect(out.merged_overlord).toBe("0.35//2");
+    expect(out.merged_dune).toBe("1//nil");
   });
 });
