@@ -508,8 +508,9 @@ end
 -- Library - Books / Authors / Series
 -- ----------------------------------------------------------------------------
 
---- One series row: name, author and counts, progress over the read fraction.
--- @tparam table group { name, author, books, read, coverId }
+--- One series row: name, author and counts, progress over the read fraction
+-- or compact active in-progress volume status (`#N · XX%` or `Reading · XX%`).
+-- @tparam table group { name, author, books, read, coverId, activeBookId, activeIndex, activePercent }
 -- @tparam table text labels
 -- @treturn table row model
 function Views.seriesRow(group, text)
@@ -521,13 +522,38 @@ function Views.seriesRow(group, text)
     if title == "" then title = Status.str(group.author) end
     if title == "" then title = "—" end
 
+    local active_pct = Status.num(group.activePercent) or Status.num(group.active_percent)
+    if active_pct then
+        active_pct = Status.clampPercentage(active_pct)
+        if active_pct <= 0 or active_pct >= 0.99 then active_pct = nil end
+    end
+    local active_idx = Status.num(group.activeIndex) or Status.num(group.active_index)
+    if active_idx and active_idx <= 0 then active_idx = nil end
+
+    local active_tag = nil
+    if active_pct then
+        local pct_text = string.format("%d%%", math.floor(active_pct * 100 + 0.5))
+        if active_idx then
+            active_tag = string.format("#%g · %s", active_idx, pct_text)
+        else
+            active_tag = string.format("%s · %s", labels.reading, pct_text)
+        end
+    end
+
     local value, ratio, value_sub
     if books > 0 and read >= books then
         value = labels.done
         ratio = 1
     elseif read <= 0 then
-        value = "—"
-        value_sub = labels.not_started
+        if active_pct then
+            value = active_tag
+            value_sub = string.format(labels.read_of_books,
+                Ui.formatThousands(read) or "0", Ui.formatThousands(books) or "0")
+            ratio = active_pct
+        else
+            value = "—"
+            value_sub = labels.not_started
+        end
     else
         value = string.format("%d%%", math.floor(read / books * 100 + 0.5))
         ratio = read / books
@@ -537,14 +563,19 @@ function Views.seriesRow(group, text)
             Ui.formatThousands(read) or "0", Ui.formatThousands(books) or "0")
     end
 
+    local secondary_parts = {
+        Status.str(group.author),
+        string.format(labels.books_count, Ui.formatThousands(books) or "0"),
+        string.format(labels.read_count, Ui.formatThousands(read) or "0"),
+    }
+    if read > 0 and not (books > 0 and read >= books) and active_tag then
+        secondary_parts[#secondary_parts + 1] = active_tag
+    end
+
     return {
         kind = "reading",
         title = title,
-        secondary = Ui.join({
-            Status.str(group.author),
-            string.format(labels.books_count, Ui.formatThousands(books) or "0"),
-            string.format(labels.read_count, Ui.formatThousands(read) or "0"),
-        }),
+        secondary = Ui.join(secondary_parts),
         value = value,
         value_sub = value_sub,
         ratio = ratio,

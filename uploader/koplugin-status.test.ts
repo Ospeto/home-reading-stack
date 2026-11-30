@@ -323,4 +323,46 @@ print("page_entries=" .. #page)
     // a Mac mini it is ~13x.
     expect(perEntryMs / mergedMs).toBeGreaterThan(1.5);
   });
+
+  it("enforces strict book_id, filename stem, and exact title+author matching across series volumes and editions", () => {
+    if (!LUA_BINARY) return;
+    const { values } = runHarness(`
+local Status = assert(loadfile(${JSON.stringify(STATUS_PATH)}))()
+local sessions = Status.normalizeSessions({
+  { bookId = 101, document = "d1", percentage = 0.45, timestamp = 1794633720,
+    title = "Spice and Wolf, Vol. 1", authors = "Isuna Hasekura", device = "Paperwhite",
+    filename = "Spice and Wolf 01 - Spice and Wolf, Vol. 1 - Isuna Hasekura.epub" },
+  { bookId = nil, document = "d2", percentage = 0.30, timestamp = 1794633710,
+    title = "Overlord, Vol. 2", authors = "Kugane Maruyama", device = "Kobo",
+    filename = "Overlord 02 - Overlord, Vol. 2 - Kugane Maruyama.epub" },
+  { bookId = 201, document = "d3", percentage = 0.60, timestamp = 1794633700,
+    title = "Dune", authors = "Frank Herbert", device = "Kindle",
+    filename = "Dune - Frank Herbert.epub" },
+  { bookId = nil, document = "d4", percentage = 0.77, timestamp = 1794633730,
+    title = "", authors = "Author X", device = "Kindle",
+    filename = "Custom Stem 04 - Target Book.epub" },
+})
+
+local vol11 = Status.findSession({ book_id = 111, title = "Spice and Wolf, Vol. 11", authors = "Isuna Hasekura" }, sessions)
+local vol1_nil_id = Status.findSession({ title = "Spice and Wolf, Vol. 11", authors = "Isuna Hasekura" }, sessions)
+local overlord_v1 = Status.findSession({ title = "Overlord", authors = "Kugane Maruyama" }, sessions)
+local dune_other_id = Status.findSession({ book_id = 999, title = "Dune", authors = "Frank Herbert" }, sessions)
+local dune_other_author = Status.findSession({ title = "Dune", authors = "Another Author" }, sessions)
+local by_stem = Status.findSession({ title = "Different Display Title", authors = "Author X", stem = "Custom Stem 04 - Target Book" }, sessions)
+
+print("vol11=" .. tostring(vol11))
+print("vol1_nil_id=" .. tostring(vol1_nil_id))
+print("overlord_v1=" .. tostring(overlord_v1))
+print("dune_other_id=" .. tostring(dune_other_id))
+print("dune_other_author=" .. tostring(dune_other_author))
+print("by_stem=" .. tostring(by_stem and by_stem.percentage))
+`);
+
+    expect(values.vol11).toBe("nil");
+    expect(values.vol1_nil_id).toBe("nil");
+    expect(values.overlord_v1).toBe("nil");
+    expect(values.dune_other_id).toBe("nil");
+    expect(values.dune_other_author).toBe("nil");
+    expect(values.by_stem).toBe("0.77");
+  });
 });
