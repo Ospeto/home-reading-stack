@@ -2798,20 +2798,31 @@ end
 print("tapped_book_id=" .. tostring(tapped and tapped.book_id))
 print("tapped_title=" .. tostring(tapped and tapped.title))
 
+local function problem_info()
+  local model = LightHouse.last_page_model
+  local text_block = model and model.blocks and model.blocks[1] or {}
+  local action_block = model and model.blocks and model.blocks[2] or {}
+  local actions = {}
+  for _, btn in ipairs(action_block.buttons or {}) do
+    actions[#actions + 1] = tostring(btn.label)
+  end
+  return {
+    title = model and model.title,
+    headline = text_block.heading and text_block.heading.left,
+    detail = table.concat(text_block.lines or {}, "\n"),
+    actions = table.concat(actions, "|"),
+  }
+end
+
 -- An empty shelf must show a designed empty view rather than raise.
 payload = {}
 local empty_ok, empty_raised = pcall(tap)
 print("empty_ok=" .. tostring(empty_ok))
 print("empty_raised=" .. tostring(empty_raised))
-local empty = current_menu()
-print("empty_view=" .. tostring(empty and empty.title))
-local headline = tostring(empty and empty.item_table and empty.item_table[1] and empty.item_table[1].text)
-print("empty_headline=" .. (headline:gsub("\n", "\\n")))
-local actions = {}
-for action_index = 2, #(empty and empty.item_table or {}) do
-  actions[#actions + 1] = tostring(empty.item_table[action_index].text)
-end
-print("empty_actions=" .. table.concat(actions, "|"))
+local empty = problem_info()
+print("empty_view=" .. tostring(empty.title))
+print("empty_headline=" .. (tostring(empty.headline):gsub("\n", "\\n")))
+print("empty_actions=" .. empty.actions)
 
 -- A failed request must open the designed failure screen instead of claiming
 -- there is nothing in progress.
@@ -2819,14 +2830,10 @@ failure = true
 local fail_ok, fail_raised = pcall(tap)
 print("fail_ok=" .. tostring(fail_ok))
 print("fail_raised=" .. tostring(fail_raised))
-local failed = current_menu()
-print("fail_view=" .. tostring(failed and failed.title))
-print("fail_headline=" .. tostring(failed and failed.item_table and failed.item_table[1] and failed.item_table[1].text))
-local fail_actions = {}
-for action_index = 2, #(failed and failed.item_table or {}) do
-  fail_actions[#fail_actions + 1] = tostring(failed.item_table[action_index].text)
-end
-print("fail_actions=" .. table.concat(fail_actions, "|"))
+local failed = problem_info()
+print("fail_view=" .. tostring(failed.title))
+print("fail_headline=" .. tostring(failed.headline))
+print("fail_actions=" .. failed.actions)
 
 -- A 200 whose body cannot be read must name no other resource: the shelf asks
 -- /api/kosync/active, not the statistics endpoint.
@@ -2834,9 +2841,9 @@ failure = false
 payload = "not a session list"
 local bad_ok, bad_raised = pcall(tap)
 print("bad_body_ok=" .. tostring(bad_ok) .. " " .. tostring(bad_raised))
-local bad = current_menu()
-print("bad_body_headline=" .. tostring(bad and bad.item_table and bad.item_table[1] and bad.item_table[1].text))
-print("bad_body_detail=" .. tostring(bad and bad.item_table and bad.item_table[2] and bad.item_table[2].text))
+local bad = problem_info()
+print("bad_body_headline=" .. tostring(bad.headline))
+print("bad_body_detail=" .. tostring(bad.detail))
 
 -- A long device name must not cost the reader the progress bar, the finished
 -- check or the "opened" marker in the shelf's metadata column.
@@ -3460,14 +3467,15 @@ print("bad_raised=" .. tostring(bad_raised))
 local bad = shown[#shown]
 -- A failure is a designed screen: what failed, then what to do, then actions.
 local function dump_problem(prefix)
-  local view = current_menu()
+  local view = LightHouse.last_page_model
   print(prefix .. "_view=" .. tostring(view and view.title))
-  local items = (view and view.item_table) or {}
-  print(prefix .. "_headline=" .. tostring(items[1] and items[1].text))
-  print(prefix .. "_detail=" .. tostring(items[2] and items[2].text))
+  local text_block = view and view.blocks and view.blocks[1] or {}
+  local action_block = view and view.blocks and view.blocks[2] or {}
+  print(prefix .. "_headline=" .. tostring(text_block.heading and text_block.heading.left))
+  print(prefix .. "_detail=" .. table.concat(text_block.lines or {}, " "))
   local actions = {}
-  for action_index = 3, #items do
-    actions[#actions + 1] = tostring(items[action_index].text)
+  for _, btn in ipairs(action_block.buttons or {}) do
+    actions[#actions + 1] = tostring(btn.label)
   end
   print(prefix .. "_actions=" .. table.concat(actions, "|"))
 end
@@ -4837,18 +4845,22 @@ end
 local function dump_screen(prefix, open)
   local ok, raised = pcall(open)
   print(prefix .. "_ok=" .. tostring(ok) .. " " .. tostring(raised))
-  local items = current_items()
-  local texts = {}
+  local model = LightHouse.last_page_model
+  local text_block = model and model.blocks and model.blocks[1] or {}
+  local action_block = model and model.blocks and model.blocks[2] or {}
+  local headline = tostring(text_block.heading and text_block.heading.left or "")
+  local detail = table.concat(text_block.lines or {}, " ")
+  local texts = { headline, detail }
   local connection
-  for item_index = 1, #items do
-    texts[#texts + 1] = tostring(items[item_index].text)
-    if items[item_index].text == "Connection" then connection = items[item_index] end
+  for _, btn in ipairs(action_block.buttons or {}) do
+    texts[#texts + 1] = tostring(btn.label)
+    if btn.label == "Connection" then connection = btn end
   end
   print(prefix .. "_rows=" .. table.concat(texts, " | "))
-  print(prefix .. "_detail=" .. tostring(items[2] and items[2].text))
+  print(prefix .. "_detail=" .. detail)
   print(prefix .. "_has_connection=" .. tostring(connection ~= nil))
   if not connection then return end
-  local tapped, tap_raised = pcall(connection.callback)
+  local tapped, tap_raised = pcall(function() LightHouse.page:run(connection.action) end)
   local widget = shown[#shown]
   local kind = type(widget) == "table" and tostring(widget.__kind) or "none"
   local text = type(widget) == "table" and tostring(widget.text) or ""
@@ -7097,17 +7109,17 @@ print("covers_off_rows=" .. tostring(model_off and #(model_off.blocks[1].rows or
 
 -- 3. A page past the end is its own designed screen, not "the library is empty".
 served_entries = 0
-local ok_past, raise_past = open_library{ mode = "books", page = 5 }
+local ok_past, raise_past, _c, past_model = open_library{ mode = "books", page = 5 }
 print("past_ok=" .. tostring(ok_past) .. " " .. tostring(raise_past))
-local problem_rows = {}
-local last_widget = shown[#shown]
-if type(last_widget) == "table" and last_widget.item_table then
-  for row_index = 1, #last_widget.item_table do
-    problem_rows[#problem_rows + 1] = tostring(last_widget.item_table[row_index].text)
-  end
+local text_block = past_model and past_model.blocks and past_model.blocks[1] or {}
+local action_block = past_model and past_model.blocks and past_model.blocks[2] or {}
+local headline = text_block.heading and text_block.heading.left
+local problem_parts = { tostring(headline), table.concat(text_block.lines or {}, " ") }
+for _, btn in ipairs(action_block.buttons or {}) do
+  problem_parts[#problem_parts + 1] = tostring(btn.label)
 end
-local problem_text = table.concat(problem_rows, "|")
-print("past_headline=" .. tostring(problem_rows[1]))
+local problem_text = table.concat(problem_parts, "|")
+print("past_headline=" .. tostring(headline))
 print("past_claims_empty=" .. tostring(problem_text:find("This library is empty", 1, true) ~= nil))
 print("past_offers_way_back=" .. tostring(problem_text:find("Back to the first page", 1, true) ~= nil))
 
@@ -8935,22 +8947,27 @@ print("page_after_next_key=" .. tostring(LightHouse.library_state and LightHouse
 LightHouse.page:onPrevPage()
 print("page_after_prev_key=" .. tostring(LightHouse.library_state and LightHouse.library_state.page))
 
--- 4. The overflow is a full-screen native page, and Back dismisses it as a level
--- The overflow model is read off the page the plugin just drew: every action is a
--- row with a full-width tap target, the sections are told apart, and the title
--- names the screen the reader came from.
+-- 4. The overflow is a paginated full-screen native page, and Back dismisses it as a level
 local overflow_depth_before = #LightHouse.nav
-LightHouse:showPageOverflow()
+LightHouse:showPageOverflow(1)
 local overflow_model = LightHouse.last_page_model
 local overflow_labels = {}
-for block_i = 1, #(overflow_model and overflow_model.blocks or {}) do
-  local block = overflow_model.blocks[block_i]
-  if block.kind == "section" and block.heading and block.heading.left then
-    overflow_labels[#overflow_labels + 1] = block.heading.left
+local function collect_overflow_labels(m)
+  for block_i = 1, #(m and m.blocks or {}) do
+    local block = m.blocks[block_i]
+    if block.kind == "section" and block.heading and block.heading.left then
+      overflow_labels[#overflow_labels + 1] = block.heading.left
+    end
+    for row_i = 1, #(block.rows or {}) do
+      overflow_labels[#overflow_labels + 1] = block.rows[row_i].title
+    end
   end
-  for row_i = 1, #(block.rows or {}) do
-    overflow_labels[#overflow_labels + 1] = block.rows[row_i].title
-  end
+end
+collect_overflow_labels(overflow_model)
+local total_ov_pages = overflow_model and overflow_model.pager and overflow_model.pager.pages or 1
+for p = 2, total_ov_pages do
+  LightHouse:showPageOverflow(p)
+  collect_overflow_labels(LightHouse.last_page_model)
 end
 print("overflow_kind=" .. tostring(overflow_model and "page" or "nil"))
 print("overflow_title=" .. tostring(overflow_model and overflow_model.title))
@@ -8961,7 +8978,7 @@ LightHouse.page:run({ kind = "back" })
 print("overflow_back_depth=" .. tostring(#LightHouse.nav - overflow_depth_before))
 print("overflow_back_title=" .. tostring(LightHouse.last_page_model and LightHouse.last_page_model.title))
 
--- 2. Series drill-down sort=series, Sort & Filter dialog, query reset on clear & tab switch
+-- 2. Series drill-down sort=series, native Discover & Filter page, query reset on clear & tab switch
 LightHouse:openLibrary{ mode = "series", page = 1 }
 LightHouse.page:run({ kind = "series", name = "Spice and Wolf" })
 print("series_drill_url=" .. tostring(opds_urls[#opds_urls]))
@@ -8969,17 +8986,22 @@ print("series_drill_title=" .. tostring(LightHouse.last_page_model and LightHous
 print("series_drill_switch=" .. tostring(LightHouse.last_page_model and LightHouse.last_page_model.switch))
 
 LightHouse:showSortFilterDialog()
-local sf_dialog = shown[#shown]
-local unread_btn
-for row_i = 1, #(sf_dialog and sf_dialog.buttons or {}) do
-  for btn_i = 1, #sf_dialog.buttons[row_i] do
-    local btn = sf_dialog.buttons[row_i][btn_i]
-    if tostring(btn.text):find("Unread only", 1, true) then unread_btn = btn end
+local sf_model = LightHouse.last_page_model
+local unread_action
+for _, block in ipairs(sf_model and sf_model.blocks or {}) do
+  for _, chip in ipairs(block.chips or {}) do
+    if tostring(chip.label) == "Unread" then unread_action = chip.action end
+  end
+  for _, btn in ipairs(block.buttons or {}) do
+    if tostring(btn.label) == "Unread" then unread_action = btn.action end
+  end
+  for _, r in ipairs(block.rows or {}) do
+    if tostring(r.title):find("Unread", 1, true) then unread_action = r.action end
   end
 end
-print("sf_kind=" .. tostring(sf_dialog and sf_dialog.__kind))
-print("sf_title=" .. tostring(sf_dialog and sf_dialog.title))
-if unread_btn and type(unread_btn.callback) == "function" then unread_btn.callback() end
+print("sf_kind=" .. tostring(sf_model and LightHouse.page and "page" or "nil"))
+print("sf_title=" .. tostring(sf_model and sf_model.title))
+if unread_action then LightHouse.page:run(unread_action) end
 print("sf_url=" .. tostring(opds_urls[#opds_urls]))
 print("sf_filter=" .. tostring(LightHouse.library_state and LightHouse.library_state.filter))
 
@@ -8992,18 +9014,20 @@ LightHouse:openLibrary{ mode = "authors", page = 1 }
 print("tab_switch_query=" .. tostring(LightHouse.library_state and LightHouse.library_state.query))
 print("tab_switch_title=" .. tostring(LightHouse.library_state and LightHouse.library_state.title))
 
--- 7b. A-Z letter jump on authors list
+-- 7b. Script-aware A-Z / Myanmar letter jump page on authors list
 LightHouse.page:run({ kind = "jump_letter" })
-local letter_dialog = shown[#shown]
-local z_btn
-for row_i = 1, #(letter_dialog and letter_dialog.buttons or {}) do
-  for btn_i = 1, #letter_dialog.buttons[row_i] do
-    local btn = letter_dialog.buttons[row_i][btn_i]
-    if btn.text == "Z" then z_btn = btn end
+local letter_model = LightHouse.last_page_model
+local z_action
+for _, block in ipairs(letter_model and letter_model.blocks or {}) do
+  for _, chip in ipairs(block.chips or {}) do
+    if chip.label == "Z" then z_action = chip.action end
+  end
+  for _, btn in ipairs(block.buttons or {}) do
+    if btn.label == "Z" then z_action = btn.action end
   end
 end
-print("letter_kind=" .. tostring(letter_dialog and letter_dialog.__kind))
-if z_btn and type(z_btn.callback) == "function" then z_btn.callback() end
+print("letter_kind=" .. tostring(letter_model and LightHouse.page and "page" or "nil"))
+if z_action then LightHouse.page:run(z_action) end
 print("letter_jumped_page=" .. tostring(LightHouse.library_state and LightHouse.library_state.page))
 
 -- 5. Local sidecar merge on showStats
@@ -9130,8 +9154,8 @@ describe("plugin Phase 1 & 2 UX polish", () => {
     expect(out.series_drill_title).toBe("Spice and Wolf");
     expect(out.series_drill_switch).toBe("nil");
 
-    expect(out.sf_kind).toBe("buttondialog");
-    expect(out.sf_title).toBe("Sort & Filter");
+    expect(out.sf_kind).toBe("page");
+    expect(out.sf_title).toBe("Discover & Filter");
     expect(out.sf_url).toContain("filter=unread");
     expect(out.sf_url).toContain("sort=");
     expect(out.sf_filter).toBe("unread");
@@ -9145,7 +9169,7 @@ describe("plugin Phase 1 & 2 UX polish", () => {
   it("merges local sidecar progress into stats, scopes single-book highlights, and jumps by letter", () => {
     if (!LUA_BINARY || !UNZIP_BINARY) return;
     const out = runUxPolishHarness();
-    expect(out.letter_kind).toBe("buttondialog");
+    expect(out.letter_kind).toBe("page");
     expect(out.letter_jumped_page).toBe("2");
     expect(out.stats_merged).toBe("Spice and Wolf, Vol. 1::88%");
     expect(out.scoped_hl_title).toBe("Spice and Wolf, Vol. 1");
@@ -9351,15 +9375,17 @@ print("p3_detail_author_action=" .. tostring(hero.author_action and hero.author_
 print("p3_detail_series_action=" .. tostring(hero.series_action and hero.series_action.kind))
 print("p3_detail_body_has_text=" .. tostring(table.concat(body.lines or {}, " "):find("Kraft Lawrence", 1, true) ~= nil))
 
--- Tapping Full synopsis opens TextViewer with plain synopsis
+-- Tapping Full synopsis opens native paged synopsis reader with plain synopsis
 local syn_btn
 for _, b in ipairs(bar.buttons) do
   if b.action and b.action.kind == "synopsis" then syn_btn = b end
 end
 LightHouse.page:run(syn_btn.action)
-local syn_viewer = shown[#shown]
-print("p3_syn_viewer_kind=" .. tostring(syn_viewer and syn_viewer.__kind))
-print("p3_syn_viewer_plain=" .. tostring(tostring(syn_viewer and syn_viewer.text):find("<p>", 1, true) == nil and tostring(syn_viewer and syn_viewer.text):find("Kraft Lawrence", 1, true) ~= nil))
+local syn_model = LightHouse.last_page_model
+local syn_text = table.concat(syn_model and syn_model.blocks and syn_model.blocks[1] and syn_model.blocks[1].lines or {}, " ")
+print("p3_syn_viewer_kind=" .. tostring(syn_model and syn_model.blocks and syn_model.blocks[1] and syn_model.blocks[1].kind == "text_body" and "page" or "nil"))
+print("p3_syn_viewer_plain=" .. tostring(syn_text:find("<p>", 1, true) == nil and syn_text:find("Kraft Lawrence", 1, true) ~= nil))
+LightHouse.page:run({ kind = "back" })
 
 -- Tapping Highlights (2) button opens book's multi-line Highlights quote reader -> ConfirmBox -> Open at p. 48
 local hl_btn
@@ -9510,7 +9536,7 @@ describe("plugin Phase 3 native screens & power-reader UX", () => {
     expect(out.p3_detail_author_action).toBe("filter_author");
     expect(out.p3_detail_series_action).toBe("filter_series");
     expect(out.p3_detail_body_has_text).toBe("true");
-    expect(out.p3_syn_viewer_kind).toBe("textviewer");
+    expect(out.p3_syn_viewer_kind).toBe("page");
     expect(out.p3_syn_viewer_plain).toBe("true");
     expect(out.p3_quote_kind).toBe("quote_list");
     expect(out.p3_quote_note).toBe("Note: Remember this deal");
@@ -11880,12 +11906,12 @@ local diag_box = shown[#shown]
 local has_diag_q = tostring(diag_box and diag_box.text or ""):find("Download Queue: 2 queued", 1, true) ~= nil
 print("diag_queue=" .. tostring(has_diag_q))
 
--- Check showDownloadQueue opens Menu with Download all (2)
+-- Check showDownloadQueue opens native PageWidget with Download all (2)
 shown = {}
 local q_menu_cnt = LightHouse:showDownloadQueue()
-local q_menu = shown[#shown]
-local q_first_txt = q_menu and q_menu.item_table and q_menu.item_table[1] and q_menu.item_table[1].text or ""
-print("queue_dialog=" .. tostring(q_menu_cnt == 2 and q_menu and q_menu.title == "Download queue (2)" and q_first_txt == "Download all (2)"))
+local q_model = LightHouse.last_page_model
+local q_first_btn = q_model and q_model.blocks and q_model.blocks[1] and q_model.blocks[1].buttons and q_model.blocks[1].buttons[1] and q_model.blocks[1].buttons[1].label or ""
+print("queue_dialog=" .. tostring(q_menu_cnt == 2 and q_model and q_model.title == "Download queue (2)" and q_first_btn == "Download all (2)"))
 
 -- Mid-batch cancel on queued downloads: item 1 completes & leaves queue, item 2 triggers cancel & stays queued!
 trapper_events = {}
@@ -12016,14 +12042,14 @@ print("ota_progress_ok=" .. tostring(
 `);
 
 describe("plugin v1.15.0 ownership ledger, failing-volume reporting, and one bounded download retry", () => {
-  it("packages lighthouse_indexer, lighthouse_sync, lighthouse_queue, and lighthouse_ownership with version 1.15.0", () => {
-    expect(KOPLUGIN_VERSION).toBe("1.16.0");
+  it("packages lighthouse_indexer, lighthouse_sync, lighthouse_queue, and lighthouse_ownership with version 1.17.0", () => {
+    expect(KOPLUGIN_VERSION).toBe("1.17.0");
     const { settings, entryNames } = generateKoplugin({
       baseUrl: "http://192.168.31.15:8086",
       apiKey: "v114-test-key",
       generatedAt: "2026-11-24T12:45:00.000Z",
     });
-    expect(settings.pluginVersion).toBe("1.16.0");
+    expect(settings.pluginVersion).toBe("1.17.0");
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_indexer.lua`);
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_sync.lua`);
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_queue.lua`);
@@ -12502,22 +12528,25 @@ end
 -- navigation, this screen's actions and the settings in separate sections. The
 -- old sheet was titled "LightHouse library" on every one of these screens.
 local function overflow_report(label)
-  LightHouse:showPageOverflow()
-  local model = LightHouse.last_page_model
-  local title = model and model.title or "nil"
   local headings = {}
   local nav_rows = 0
-  for block_index = 1, #(model and model.blocks or {}) do
-    local block = model.blocks[block_index]
-    if block.heading and block.heading.left then
-      headings[#headings + 1] = block.heading.left
-      if block.heading.left == "Go to" then nav_rows = #(block.rows or {}) end
+  local title = "nil"
+  for page_n = 1, 2 do
+    LightHouse:showPageOverflow(page_n)
+    local model = LightHouse.last_page_model
+    if page_n == 1 and model and model.title then title = model.title end
+    for block_index = 1, #(model and model.blocks or {}) do
+      local block = model.blocks[block_index]
+      if block.heading and block.heading.left then
+        headings[#headings + 1] = block.heading.left
+        if block.heading.left == "Go to" then nav_rows = #(block.rows or {}) end
+      end
     end
+    LightHouse:goUp()
   end
   print("overflow_" .. label .. "_title=" .. tostring(title))
   print("overflow_" .. label .. "_sections=" .. table.concat(headings, ">"))
   print("overflow_" .. label .. "_nav_rows=" .. tostring(nav_rows))
-  LightHouse:goUp()
 end
 
 LightHouse:exitPlugin()
@@ -13235,11 +13264,11 @@ describe("plugin detail one-page lede", () => {
       { tag: "pw3", dpi: 300 },
       { tag: "pw5se", dpi: 299 },
     ]) {
-      // A lede, not the whole synopsis: four or five lines, and the screen says
-      // so by offering the full text.
+      // Dynamic lede: fills available slack between 5 and 10 lines while staying
+      // single-page and offering Full synopsis for anything longer.
       const lines = Number(out[`${panel.tag}_body_lines`]);
-      expect(lines).toBeGreaterThanOrEqual(4);
-      expect(lines).toBeLessThanOrEqual(5);
+      expect(lines).toBeGreaterThanOrEqual(5);
+      expect(lines).toBeLessThanOrEqual(10);
       expect(out[`${panel.tag}_body_truncated`]).toBe("true");
       expect(out[`${panel.tag}_body_heading_right`]).toBe("Full synopsis");
       expect(out[`${panel.tag}_body_action`]).toBe("synopsis");
@@ -13311,5 +13340,306 @@ describe("plugin footer rendering and tap slop", () => {
     expect(out.slop_exact_hit).toBe("true");
     expect(out.slop_near_hit).toBe("true");
     expect(out.slop_far_miss).toBe("true");
+  });
+});
+
+const OPTION_B_HARNESS = KOREADER_STUB_PRELUDE + String.raw`
+local books_dir = "/tmp/lh_option_b_test_" .. tostring(os.time())
+local downloaded_body = "PK\x03\x04epub-content"
+local opds_response = [[<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+  <title>LightHouse</title>
+  <opensearch:totalResults>1</opensearch:totalResults>
+  <entry>
+    <id>urn:calibre:book:501</id>
+    <title>Spice and Wolf, Vol. 1</title>
+    <author><name>Isuna Hasekura</name></author>
+    <summary>A traveling merchant meets Holo the Wisewolf in Pasloe and strikes a bargain to escort her north to Yoitsu across medieval trading towns and silver currency schemes.</summary>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/api/books/501/download/epub"/>
+  </entry>
+</feed>]]
+
+require("ui/uimanager").nextTick = function(_, func) func() end
+package.preload["ltn12"] = function()
+  return {
+    source = {
+      string = function(text)
+        local sent = false
+        return function()
+          if sent then return nil end
+          sent = true
+          return text
+        end
+      end,
+    },
+    sink = {
+      table = function(target)
+        return function(chunk)
+          if chunk then target[#target + 1] = chunk end
+          return 1
+        end
+      end,
+      file = function() return function() return 1 end end,
+    },
+  }
+end
+
+package.preload["socket.http"] = function()
+  return {
+    TIMEOUT = 5,
+    request = function(opts)
+      local url = type(opts) == "table" and tostring(opts.url) or tostring(opts)
+      if url:find("/api/books/501/download/epub", 1, true) then
+        if type(opts) == "table" and opts.sink then opts.sink(downloaded_body) end
+        return 1, 200, {}
+      end
+      local body = "{}"
+      if url:find("/api/opds", 1, true) then
+        body = opds_response
+      elseif url:find("/api/library/groups", 1, true) then
+        body = '{"total":2,"authors":[{"name":"Alpha Author","bookCount":1,"readCount":0},{"name":"__MY_AUTHOR__","bookCount":2,"readCount":1}]}'
+      elseif url:find("/api/kosync/active", 1, true) then
+        body = "[]"
+      elseif url:find("/api/kosync/stats", 1, true) then
+        body = '{"totalSessions":10,"finishedCount":2,"streaks":{"currentStreak":1,"longestStreak":2,"readingDaysCount":3},"dailyReadingTime":{"todayMinutes":5,"thisWeekMinutes":20,"totalSeconds":3600},"libraryHealth":{"totalBooks":10,"unreadCount":8,"inProgressCount":1,"finishedCount":1}}'
+      end
+      if type(opts) == "table" and opts.sink then opts.sink(body) end
+      return 1, 200, { etag = '"v117"' }
+    end,
+  }
+end
+
+local saved_settings = {
+  lighthouse_download_dir = books_dir,
+}
+_G.G_reader_settings = {
+  readSetting = function(_, k) return saved_settings[k] end,
+  saveSetting = function(_, k, v) saved_settings[k] = v end,
+  nilOrTrue = function(_, k) return saved_settings[k] ~= false end,
+}
+
+package.preload["libs/libkoreader-lfs"] = function()
+  local files = {}
+  return {
+    attributes = function(p, field)
+      if p == books_dir then return field == "mode" and "directory" or { mode = "directory" } end
+      if files[p] then return field == "mode" and "file" or { mode = "file", size = #files[p] } end
+      return nil
+    end,
+    mkdir = function() return true end,
+    dir = function() return function() return nil end end,
+    _write = function(p, data) files[p] = data end,
+  }
+end
+
+local orig_open = io.open
+local virtual_files = {}
+io.open = function(p, mode)
+  if type(mode) == "string" and mode:find("w", 1, true) and tostring(p):find(books_dir, 1, true) then
+    return {
+      write = function(_, data)
+        virtual_files[p] = (virtual_files[p] or "") .. data
+        require("libs/libkoreader-lfs")._write(p, virtual_files[p])
+      end,
+      close = function() end,
+    }
+  end
+  return orig_open(p, mode)
+end
+
+local cur_scale = 1.79
+package.preload["device"] = function()
+  return {
+    screen = {
+      getWidth = function() return 1072 end,
+      getHeight = function() return 1448 end,
+      scaleBySize = function(_, s) return math.floor(s * cur_scale + 0.5) end,
+    },
+  }
+end
+package.preload["ui/font"] = function()
+  return {
+    getFace = function(_, name, size)
+      local units = tonumber(size) or 0
+      return { name = name, units = units, px = math.floor(units * cur_scale + 0.5) }
+    end,
+  }
+end
+
+local Ui = require("lighthouse_ui")
+local Page = require("lighthouse_page")
+local Views = require("lighthouse_views")
+local Sync = require("lighthouse_sync")
+local Client = require("lighthouse_client")
+Client.download = function(_, _href, filepath)
+  virtual_files[filepath] = downloaded_body
+  require("libs/libkoreader-lfs")._write(filepath, downloaded_body)
+  return true
+end
+local LightHouse = assert(loadfile(plugin_root .. "/main.lua"))()
+LightHouse.ui = { menu = { registerToMainMenu = function() end } }
+LightHouse:init()
+
+local dev_screen = require("device").screen
+local orig_scale_fn = dev_screen.scaleBySize
+-- 1. Type hierarchy & tap-target floors across K5, PW3, PW5SE
+for _, sc in ipairs({
+  { tag = "k5", w = 600, h = 800, dpi = 167, scale = 1 },
+  { tag = "pw3", w = 1072, h = 1448, dpi = 300, scale = 1.79 },
+  { tag = "pw5se", w = 1236, h = 1648, dpi = 299, scale = 2 },
+}) do
+  cur_scale = sc.scale
+  dev_screen.scaleBySize = function(_, s) return math.floor(s * sc.scale + 0.5) end
+  local p = Ui.listPlan(sc.w, sc.h, sc.scale, { with_switch = true, with_covers = false })
+  local dp = Ui.detailPlan(sc.w, sc.h, sc.scale, {})
+  local built = Page.build{ model = Views.libraryModel("books", { entries = {} }), plan = p }
+  print(sc.tag .. "_head_gt_foot=" .. tostring(built.faces.heading.px > built.faces.footer.px))
+  print(sc.tag .. "_subline_mm=" .. string.format("%.2f", p.subline_h * 25.4 / sc.dpi))
+  print(sc.tag .. "_action_mm=" .. string.format("%.2f", dp.action_h * 25.4 / sc.dpi))
+  print(sc.tag .. "_chip_mm=" .. string.format("%.2f", dp.chip_h * 25.4 / sc.dpi))
+end
+cur_scale = 1.79
+dev_screen.scaleBySize = orig_scale_fn
+
+-- 2. Overflow pagination fits screen height & Back never traps on Overflow after an action
+LightHouse:openLibrary{ mode = "books", page = 1 }
+local base_depth = #LightHouse.nav
+LightHouse:showPageOverflow(1)
+local ov_plan = LightHouse.page and LightHouse.page.plan
+local ov_widget = LightHouse.page
+print("ov_p1_fits=" .. tostring(ov_widget ~= nil and ov_plan ~= nil and ov_widget:getSize().h <= ov_plan.height))
+local ov_rows = LightHouse.last_page_model.blocks[2].rows
+local refresh_action
+for _, r in ipairs(ov_rows) do
+  if r.title == "Refresh" then refresh_action = r.action end
+end
+LightHouse.page:run(refresh_action)
+print("ov_popped_depth=" .. tostring(#LightHouse.nav == base_depth and LightHouse.last_page_model.title == "Library"))
+
+-- 3. Detail Queue button, toggleBookInQueue redraw, post-download refresh -> Open book, header Q:N
+local cat_entry = LightHouse.last_page_model.blocks[1].rows[1].action.entry
+LightHouse:toggleBookInQueue(cat_entry)
+print("queue_pill_visible=" .. tostring(LightHouse.last_page_model.header_actions and LightHouse.last_page_model.header_actions.queue and LightHouse.last_page_model.header_actions.queue.label))
+print("queue_footer_action=" .. tostring(LightHouse.last_page_model.footer and LightHouse.last_page_model.footer.summary_action and LightHouse.last_page_model.footer.summary_action.kind))
+
+LightHouse:openBookDetails(cat_entry)
+local d_before = LightHouse.last_page_model
+local d_labels_before = {}
+for _, b in ipairs(d_before.blocks[2].buttons) do d_labels_before[#d_labels_before + 1] = b.label end
+print("detail_has_remove_queue=" .. tostring(table.concat(d_labels_before, "|"):find("Remove from queue", 1, true) ~= nil))
+
+LightHouse:startDownload(cat_entry, books_dir .. "/Spice and Wolf, Vol. 1.epub")
+local d_after = LightHouse.last_page_model
+print("detail_refreshed_open=" .. tostring(d_after and d_after.blocks and d_after.blocks[2] and d_after.blocks[2].buttons[1].label == "Open book"))
+
+-- 4. Persisted Discover sort, recent searches, prefilled SearchDialog, script-aware Letter Jump
+LightHouse:recordRecentSearch("Holo")
+LightHouse:showSearchDialog()
+local sd = shown[#shown]
+print("recent_saved=" .. tostring(LightHouse:recentSearches()[1]))
+LightHouse:openLibrary{ mode = "authors", page = 1 }
+LightHouse:showLetterJumpDialog({ { name = "Alpha Author" }, { name = "__MY_AUTHOR__" } }, 6)
+local lj = LightHouse.last_page_model
+local chip_labels = {}
+for _, b in ipairs(lj.blocks or {}) do
+  for _, c in ipairs(b.chips or {}) do chip_labels[#chip_labels + 1] = c.label end
+end
+print("letter_buckets=" .. table.concat(chip_labels, ","))
+
+-- 5. Native paged Synopsis reader & ASCII % progress bar
+local long_text = string.rep("Traveling North across rocky passes and silver markets. ", 60)
+local syn_m = Views.synopsisModel({ title = "Spice", summary = long_text }, { page = 1, chars = 36, lines_per_page = 6 })
+print("synopsis_pages=" .. tostring(syn_m.pager and syn_m.pager.pages > 1))
+shown = {}
+Sync.runBatchDownloads(
+  {
+    Client = Client,
+    UIManager = require("ui/uimanager"),
+    InfoMessage = require("ui/widget/infomessage"),
+    lfs = require("libs/libkoreader-lfs"),
+    formatMessage = require("ffi/util").template,
+  },
+  { { key = "b1", label = "Book", url = "/x", filepath = books_dir .. "/x.epub" } },
+  { use_trapper = false }
+)
+local bar_seen = false
+for _, w in ipairs(shown) do
+  if type(w.text) == "string" and w.text:find("0%", 1, true) ~= nil and w.text:find("[", 1, true) ~= nil then
+    bar_seen = true
+  end
+end
+print("batch_pct_bar=" .. tostring(bar_seen))
+
+-- 6. Offline Library card & offline On-device filter
+require("ui/network/manager").isOnline = function() return false end
+LightHouse:openLibrary{ mode = "books", page = 1 }
+local offline_model = LightHouse.last_page_model
+print("offline_headline=" .. tostring(offline_model and offline_model.blocks and offline_model.blocks[1].heading and offline_model.blocks[1].heading.left))
+LightHouse.local_scan = {
+  { book_path = books_dir .. "/Spice and Wolf, Vol. 1.epub", title = "Spice and Wolf, Vol. 1", authors = "Isuna Hasekura", book_id = 501, percentage = 0.25 }
+}
+LightHouse:openLibrary{ mode = "books", page = 1, filter = "on_device" }
+local ondev_model = LightHouse.last_page_model
+print("offline_on_device_title=" .. tostring(ondev_model and ondev_model.blocks and ondev_model.blocks[1] and ondev_model.blocks[1].rows and ondev_model.blocks[1].rows[1] and ondev_model.blocks[1].rows[1].title))
+require("ui/network/manager").isOnline = function() return true end
+
+io.open = orig_open
+print("OK")
+`
+  .split("__MY_AUTHOR__")
+  .join(luaByteEscapes("မိုးကောင်းကင်"));
+
+describe("plugin v1.17.0 Option B UI/UX upgrade", () => {
+  it("enforces type/touch floors, Overflow pagination + nav pop, Queue/Detail reactivity, Discover/Myanmar jump, and offline card", () => {
+    if (!LUA_BINARY || !UNZIP_BINARY) return;
+    const { zip } = generateKoplugin({
+      baseUrl: "http://192.168.31.15:8086",
+      apiKey: "opt-b-key",
+      generatedAt: "2026-11-30T00:00:00.000Z",
+    });
+    const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "koplugin-optb-"));
+    const zipPath = path.join(workdir, "lighthouse.koplugin");
+    fs.writeFileSync(zipPath, zip);
+    const pluginsDir = path.join(workdir, "plugins");
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    expect(spawnSync(UNZIP_BINARY as string, ["-q", zipPath, "-d", pluginsDir], { encoding: "utf8" }).status).toBe(0);
+
+    const pluginRoot = path.join(pluginsDir, KOPLUGIN_DIR_NAME);
+    const harnessPath = path.join(workdir, "optb_harness.lua");
+    fs.writeFileSync(harnessPath, OPTION_B_HARNESS);
+    const res = spawnSync(LUA_BINARY as string, [harnessPath, pluginRoot, "http://192.168.31.15:8086"], {
+      encoding: "utf8",
+    });
+    expect(res.stderr).toBe("");
+    expect(res.status).toBe(0);
+    const out = Object.fromEntries(
+      res.stdout
+        .split("\n")
+        .filter((line) => line.includes("="))
+        .map((line) => {
+          const idx = line.indexOf("=");
+          return [line.slice(0, idx), line.slice(idx + 1)];
+        }),
+    );
+
+    for (const tag of ["k5", "pw3", "pw5se"]) {
+      expect(out[`${tag}_head_gt_foot`]).toBe("true");
+      expect(Number(out[`${tag}_subline_mm`])).toBeGreaterThanOrEqual(6.5);
+      expect(Number(out[`${tag}_action_mm`])).toBeGreaterThanOrEqual(7.0);
+      expect(Number(out[`${tag}_chip_mm`])).toBeGreaterThanOrEqual(6.5);
+    }
+    expect(out.ov_p1_fits).toBe("true");
+    expect(out.ov_popped_depth).toBe("true");
+    expect(out.queue_pill_visible).toBe("Q:1");
+    expect(out.queue_footer_action).toBe("open_queue");
+    expect(out.detail_has_remove_queue).toBe("true");
+    expect(out.detail_refreshed_open).toBe("true");
+    expect(out.recent_saved).toBe("Holo");
+    expect(out.letter_buckets).toContain("A");
+    expect(out.letter_buckets).toContain("မ");
+    expect(out.synopsis_pages).toBe("true");
+    expect(out.batch_pct_bar).toBe("true");
+    expect(out.offline_headline).toContain("offline");
+    expect(out.offline_on_device_title).toBe("Spice and Wolf, Vol. 1");
   });
 });

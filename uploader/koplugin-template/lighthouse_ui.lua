@@ -136,24 +136,22 @@ Ui.tokens = {
     --: Every measure of the one-page views, in title-units. `Ui.pagePlan`
     --: scales them together and reports what actually fits, so not one screen
     --: carries hand-tuned numbers.
-    page_pad_units = 14,
+    page_pad_units = 12,
     page_gap_units = 8,
-    page_header_units = 52,
+    page_header_units = 48,
     page_hero_label_units = 15,
     page_hero_value_units = 27,
     page_hero_units = 74,
     page_band_head_units = 20,
     page_band_row_units = 26,
-    page_section_head_units = 25,
+    page_section_head_units = 26,
     page_reading_units = 88,
     page_reading_min_units = 58,
-    --: A list row's band. Sized for the TYPE, not for the count: 95 units puts
-    --: the row-title face at 10.3-12.3 pt on every shipping panel (K5 600x800 at
+    --: A list row's band. Sized for the TYPE, not for the count: 92 units puts
+    --: the row-title face at 10.3-12.1 pt on every shipping panel (K5 600x800 at
     --: 167 dpi, PW3 1072x1448 at 300 dpi, PW5SE 1236x1648 at 299 dpi) and lands
-    --: SIX rows on all three. The count is what the band costs, so it is the
-    --: number that has to be chosen deliberately: seven rows of 7.4 pt type is
-    --: a page the reader cannot resolve, six rows of 10.8 pt is one they can.
-    page_list_row_units = 95,
+    --: SIX rows on all three even with 44-unit subline and footer touch bands.
+    page_list_row_units = 92,
     --: The same row with the cover column given back to the text. Eight to nine
     --: rows of ~11 mm, which is what makes the covers-off setting usable.
     page_list_compact_units = 64,
@@ -166,14 +164,24 @@ Ui.tokens = {
     page_footer_units = 44,
     page_bar_units = 6,
     --: Grouping switch. A segment is a primary control, so it is sized as one:
-    --: 7.9-9.1 mm instead of 6.0-7.0 mm.
-    page_switch_units = 52,
-    page_subline_units = 30,
+    --: 7.0-8.2 mm so every shipping panel passes the 7 mm touch floor.
+    page_switch_units = 47,
+    --: Subline band (Sort & Filter / A-Z / Clear): sized as a real touch band
+    --: (6.7-7.7 mm) instead of the 4.6 mm strip that failed touch minimums.
+    page_subline_units = 44,
     page_heat_legend_units = 18,
-    page_action_h_units = 36,
+    --: Detail & card action button height (7.1-8.1 mm).
+    page_action_h_units = 47,
+    --: Framed tappable metadata/filter chip height (6.7-7.7 mm).
+    page_chip_h_units = 44,
+    --: Decoupled control & secondary-label font targets (in title-units) so
+    --: raising hit-target heights never accidentally inflates footer glyphs past
+    --: book titles or shrinks switch/button labels to 5.5 pt.
+    page_heading_px_units = 20,
+    page_footer_px_units = 18,
     page_body_line_units = 20,
-    page_quote_row_units = 104,
-    page_quote_min_units = 74,
+    page_quote_row_units = 136,
+    page_quote_min_units = 96,
     page_detail_cover_ratio = 0.28,
     --: Row-title type: this fraction of the band the row sits in, floored at
     --: `page_row_title_min_units`. A row band is a layout OUTCOME, so a type
@@ -185,14 +193,13 @@ Ui.tokens = {
     page_row_title_min_units = 24,
     --: Detail synopsis type, in title-units, and the leading multiple that turns
     --: it into a line box. 23 units is ~10 pt on every panel; 1.2 is single
-    --: spacing, so the glyphs fill 82 % of the box instead of the 39-47 % the old
-    --: box-derived order produced (a 41 px box drawing 16 px type on a PW5SE).
+    --: spacing, so the glyphs fill ~82 % of the box instead of the 39-47 % the
+    --: old box-derived order produced.
     page_body_px_units = 23,
     page_body_lead_ratio = 1.2,
-    --: How many lines of synopsis the Detail screen spends on its legible lede.
-    --: The rest of the synopsis is one tap away in KOReader's own scroller; a
-    --: page that tries to hold all of it is a page that renders 4 pt type.
-    page_detail_lede_lines = 5,
+    --: Dynamic lede ceiling on Detail: fills available vertical slack up to
+    --: 10 legible lines instead of leaving a 321 px blank void on PW3.
+    page_detail_lede_lines = 10,
     --: One-line batch-download band under the sub-line: a label and a progress
     --: bar. Only planned in while a batch is running.
     page_progress_units = 34,
@@ -1703,6 +1710,7 @@ function Ui.detailPlan(screen_w, screen_h, scale, options)
     local bar = math.max(scaled(tokens.page_bar_units), 2)
     local section_head = scaled(tokens.page_section_head_units)
     local action_h = scaled(tokens.page_action_h_units)
+    local chip_h = scaled(tokens.page_chip_h_units or tokens.page_action_h_units)
     local action_rows = math.max(math.min(math.floor(tonumber(options.action_rows) or 1), 2), 1)
     -- Type first, box second: the synopsis face is a legibility target and the
     -- line box is derived from it, so the fill fraction is a property of the
@@ -1717,6 +1725,7 @@ function Ui.detailPlan(screen_w, screen_h, scale, options)
     local row_h = math.ceil(body_px * 1.75)
     local list_band = math.ceil(scaled(tokens.page_list_row_units) * 1.15)
     if row_h < list_band then row_h = list_band end
+    local row_title_px = Ui.rowTitlePx(row_h, s)
 
     local content_w = width - 2 * pad
     if content_w < 1 then content_w = 1 end
@@ -1731,16 +1740,18 @@ function Ui.detailPlan(screen_w, screen_h, scale, options)
     if with_covers then
         cover_w = math.max(math.floor(content_w * tokens.page_detail_cover_ratio), 1)
         cover_h = math.max(math.floor(cover_w / tokens.cover_aspect + 0.5), 1)
-        local max_cover_h = math.max(math.floor(available * 0.42), line_h * 4)
+        local max_cover_h = math.max(math.floor(available * 0.40), line_h * 4)
         if cover_h > max_cover_h then
             cover_h = max_cover_h
             cover_w = math.max(math.floor(cover_h * tokens.cover_aspect + 0.5), 1)
         end
     end
 
-    local min_hero_h = 6 * line_h + gap
+    local sec_gap_est = math.max(math.floor(gap / 3), 2)
+    local title_line_est = math.ceil(row_title_px * 1.18)
+    local min_hero_h = math.max(6 * line_h + gap, 2 * title_line_est + 2 * chip_h + 4 * sec_gap_est + bar + line_h)
     local hero_h = math.max(cover_h + gap, min_hero_h)
-    local max_hero_h = math.max(available - action_block_h - section_head - 2 * line_h, math.floor(available * 0.45))
+    local max_hero_h = math.max(available - action_block_h - section_head - 3 * line_h, math.floor(available * 0.46))
     if hero_h > max_hero_h then
         hero_h = math.max(max_hero_h, math.min(min_hero_h, available))
         if with_covers and cover_h > hero_h - gap then
@@ -1749,18 +1760,16 @@ function Ui.detailPlan(screen_w, screen_h, scale, options)
         end
     end
 
-    local body_overhead = section_gap + section_head + 2 * line_h
+    local footer_px = scaled(tokens.page_footer_px_units or 18)
+    local body_overhead = section_gap + section_head + 2 * math.ceil(footer_px * 1.25)
     local body_budget = available - hero_h - action_block_h - body_overhead
     local body_lines = body_budget > 0 and math.floor(body_budget / line_h) or 0
-    -- A lede, not the whole synopsis: five legible lines and one tap to
-    -- KOReader's own scroller beats fourteen lines at 4 pt. When there is room
-    -- for more than the lede the page still gives it to the lede, because the
-    -- rest of the text is what the button is for.
-    local lede_lines = math.max(math.floor(tonumber(tokens.page_detail_lede_lines) or 5), 2)
+    -- Dynamic lede: fills available vertical slack up to `page_detail_lede_lines`
+    -- instead of stopping after 5 lines with 321 px of blank space below.
+    local lede_lines = math.max(math.floor(tonumber(tokens.page_detail_lede_lines) or 10), 2)
     if body_lines > lede_lines then body_lines = lede_lines end
 
     local body_chars = math.max(math.floor(content_w / math.max(body_px * 0.55, 6)), 20)
-    local row_title_px = Ui.rowTitlePx(row_h, s)
 
     local total = fixed + hero_h + action_block_h + section_gap + section_head + body_lines * line_h
     local slack = math.max(height - total, 0)
@@ -1779,6 +1788,7 @@ function Ui.detailPlan(screen_w, screen_h, scale, options)
         bar = bar,
         section_head = section_head,
         action_h = action_h,
+        chip_h = chip_h,
         action_rows = action_rows,
         line_h = line_h,
         body_px = body_px,
@@ -1794,6 +1804,84 @@ function Ui.detailPlan(screen_w, screen_h, scale, options)
         slack = slack,
         fits = total <= height,
     }
+end
+
+--- Lays out a native paged text screen (used by Full Synopsis & long details).
+-- @number screen_w screen width in pixels
+-- @number screen_h screen height in pixels
+-- @number scale pixels per unit for this device
+-- @treturn table synopsis layout plan
+function Ui.synopsisPlan(screen_w, screen_h, scale)
+    local tokens = Ui.tokens
+    local s = numberIn(scale, 1, 0.5, 4)
+    local height = numberIn(screen_h, 800, 200, 8000)
+    local width = numberIn(screen_w, 600, 200, 8000)
+    local function scaled(units)
+        local value = math.floor(units * s + 0.5)
+        if value < 1 then value = 1 end
+        return value
+    end
+    local pad = scaled(tokens.page_pad_units)
+    local gap = scaled(tokens.page_gap_units)
+    local section_gap = math.max(math.floor(gap / 2), 2)
+    local hairline = math.max(math.floor(tokens.hairline_units * s + 0.5), 1)
+    local header = scaled(tokens.page_header_units)
+    local subline_h = scaled(tokens.page_subline_units)
+    local footer = scaled(tokens.page_footer_units)
+    local section_head = scaled(tokens.page_section_head_units)
+    local body_px, line_h = Ui.bodyType(s)
+    local content_w = math.max(width - 2 * pad, 1)
+    local fixed = pad + header + hairline + subline_h + section_gap + section_head + footer + hairline + pad + gap
+    local available = math.max(height - fixed, line_h)
+    local body_lines = math.max(math.floor(available / line_h), 4)
+    local body_chars = math.max(math.floor(content_w / math.max(body_px * 0.55, 6)), 20)
+    local total = fixed + body_lines * line_h
+    return {
+        scale = s,
+        width = width,
+        height = height,
+        pad = pad,
+        gap = gap,
+        section_gap = section_gap,
+        content_w = content_w,
+        header = header,
+        hairline = hairline,
+        subline_h = subline_h,
+        section_head = section_head,
+        footer = footer,
+        line_h = line_h,
+        body_px = body_px,
+        body_lines = body_lines,
+        body_chars = body_chars,
+        total = total,
+        slack = math.max(height - total, 0),
+        fits = total <= height,
+    }
+end
+
+--- Script-aware initial bucket for Author / Series Jump (Latin A-Z, Myanmar consonants, or #).
+-- Keeps Burmese authors & series cleanly browsable instead of dumping all of them into `#`.
+-- @string name raw author or series name
+-- @treturn string bucket key ("A".."Z", Myanmar consonant UTF-8 glyph, or "#")
+function Ui.jumpBucket(name)
+    if type(name) ~= "string" then return "#" end
+    local trimmed = name:gsub("^%s+", "")
+    if trimmed == "" then return "#" end
+    local b1 = trimmed:byte(1)
+    if b1 and ((b1 >= 65 and b1 <= 90) or (b1 >= 97 and b1 <= 122)) then
+        return string.upper(trimmed:sub(1, 1))
+    end
+    local b2, b3 = trimmed:byte(2), trimmed:byte(3)
+    if b1 == 0xE1 and b2 and b3 and b2 >= 0x80 and b2 <= 0x83 then
+        local cp = (b1 - 0xE0) * 4096 + (b2 - 0x80) * 64 + (b3 - 0x80)
+        if (cp >= 0x1000 and cp <= 0x1021) or cp == 0x103F then
+            return trimmed:sub(1, 3)
+        end
+        if cp >= 0x1022 and cp <= 0x104F then
+            return "အ"
+        end
+    end
+    return "#"
 end
 
 --- Lays out a multi-line quote card list (for a book's Highlights reader).
@@ -1821,7 +1909,9 @@ function Ui.quoteListPlan(screen_w, screen_h, scale, options)
     local header = scaled(tokens.page_header_units)
     local subline_h = scaled(tokens.page_subline_units)
     local footer = scaled(tokens.page_footer_units)
-    local line_h = scaled(tokens.page_body_line_units)
+    -- Derive line_h from bodyType so quote glyphs sit comfortably inside their
+    -- boxes instead of clipping a 44 px glyph inside a 36 px container.
+    local quote_px, line_h = Ui.bodyType(s)
 
     local content_w = width - 2 * pad
     if content_w < 1 then content_w = 1 end
@@ -1829,8 +1919,8 @@ function Ui.quoteListPlan(screen_w, screen_h, scale, options)
     local fixed = pad + header + hairline + subline_h + footer + hairline + pad + gap
     local available = math.max(height - fixed, 1)
 
-    local row_min = math.max(scaled(tokens.page_quote_min_units), 48)
-    local row_h = scaled(tokens.page_quote_row_units)
+    local row_min = math.max(scaled(tokens.page_quote_min_units), 4 * line_h)
+    local row_h = math.max(scaled(tokens.page_quote_row_units), row_min)
     local min_rows = math.max(math.floor(tonumber(options.min_rows) or 2), 1)
     local step_h = row_h + hairline
     local rows = math.floor(available / step_h)
@@ -1847,9 +1937,10 @@ function Ui.quoteListPlan(screen_w, screen_h, scale, options)
         end
     end
 
-    local quote_lines = row_h >= (4 * line_h + gap) and 3 or 2
-    local quote_px = math.max(math.floor(math.min(row_h, 120) * 0.22), 11)
-    local quote_chars = math.max(math.floor(content_w / math.max(quote_px * 0.56, 6)), 22)
+    local pad_v = math.max(math.floor(gap / 2), 3)
+    local max_lines_fit = math.max(math.floor((row_h - pad_v - 2 * line_h) / line_h), 1)
+    local quote_lines = math.min(3, max_lines_fit)
+    local quote_chars = math.max(math.floor(content_w / math.max(quote_px * 0.55, 6)), 20)
 
     local total = fixed + rows * step_h
     local slack = math.max(height - total, 0)
@@ -1867,6 +1958,7 @@ function Ui.quoteListPlan(screen_w, screen_h, scale, options)
         section_head = scaled(tokens.page_section_head_units),
         footer = footer,
         line_h = line_h,
+        body_px = quote_px,
         row_h = row_h,
         rows = rows,
         quote_lines = quote_lines,

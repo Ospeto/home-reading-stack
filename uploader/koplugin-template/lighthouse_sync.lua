@@ -333,15 +333,22 @@ function Sync.runBatchDownloads(deps, items, options, on_complete)
                 end
             end)
 
+            local function asciiBar(idx, count)
+                local pct = math.max(0, math.min(100, math.floor(((idx - 1) / math.max(count, 1)) * 100 + 0.5)))
+                local filled = math.max(0, math.min(10, math.floor(pct / 10 + 0.5)))
+                return "[" .. string.rep("#", filled) .. string.rep("-", 10 - filled) .. "] " .. tostring(pct) .. "%"
+            end
+
             for idx = 1, total do
                 local item = items[idx]
                 local label = Status.str(item and item.label)
                 if label == "" then label = gettext_fn("Untitled") end
                 local progress_text = T_fn(
-                    gettext_fn("Downloading %1/%2: %3\n(Tap screen to cancel)"),
+                    gettext_fn("Downloading %1/%2: %3\n%4\n(Tap screen to cancel)"),
                     tostring(idx),
                     tostring(total),
-                    label
+                    label,
+                    asciiBar(idx, total)
                 )
                 -- The caller can draw the same fact on its own screen (the
                 -- library's progress band) instead of leaving it inside a
@@ -373,7 +380,14 @@ function Sync.runBatchDownloads(deps, items, options, on_complete)
                     failed = failed + 1
                     failed_labels[#failed_labels + 1] = label
                     if item.key ~= nil then failed_keys[#failed_keys + 1] = item.key end
-                    failed_items[#failed_items + 1] = { label = label, key = item.key, code = item_err }
+                    failed_items[#failed_items + 1] = {
+                        label = label,
+                        key = item.key,
+                        book_id = item.book_id,
+                        url = item.url,
+                        filepath = item.filepath,
+                        code = item_err,
+                    }
                 end
             end
 
@@ -421,11 +435,15 @@ function Sync.runBatchDownloads(deps, items, options, on_complete)
         local item = items[idx]
         local label = Status.str(item and item.label)
         if label == "" then label = gettext_fn("Untitled") end
+        local pct = math.max(0, math.min(100, math.floor(((idx - 1) / math.max(total, 1)) * 100 + 0.5)))
+        local filled = math.max(0, math.min(10, math.floor(pct / 10 + 0.5)))
+        local bar = "[" .. string.rep("#", filled) .. string.rep("-", 10 - filled) .. "] " .. tostring(pct) .. "%"
         local progress_text = T_fn(
-            gettext_fn("Downloading %1/%2: %3…"),
+            gettext_fn("Downloading %1/%2: %3…\n%4"),
             tostring(idx),
             tostring(total),
-            label
+            label,
+            bar
         )
         if type(options.on_progress) == "function" then
             pcall(options.on_progress, idx, total, label)
@@ -459,7 +477,14 @@ function Sync.runBatchDownloads(deps, items, options, on_complete)
             failed = failed + 1
             failed_labels[#failed_labels + 1] = label
             if item.key ~= nil then failed_keys[#failed_keys + 1] = item.key end
-            failed_items[#failed_items + 1] = { label = label, key = item.key, code = item_err }
+            failed_items[#failed_items + 1] = {
+                label = label,
+                key = item.key,
+                book_id = item.book_id,
+                url = item.url,
+                filepath = item.filepath,
+                code = item_err,
+            }
         end
     end
 
