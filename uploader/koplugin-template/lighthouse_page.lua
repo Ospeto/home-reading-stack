@@ -297,9 +297,12 @@ local function buildFaces(plan)
     local scale = plan.scale or 1
     local header = math.max(math.floor((plan.header or 40) * 0.5), 9)
     local section_head = plan.section_head or plan.subline_h or header
-    local heading = math.max(math.floor(section_head * 0.52), 9)
-    local band_head = math.max(math.floor((plan.band_head or section_head) * 0.66), 9)
-    local hero_label = math.max(math.floor((plan.hero_label or section_head) * 0.82), 9)
+    -- Primary controls (switch segments, Search, Detail action buttons, section
+    -- headings) use a legibility floor instead of 52% of section_head (5.5 pt).
+    local heading_floor = math.floor((Ui.tokens.page_heading_px_units or 20) * scale + 0.5)
+    local heading = math.max(heading_floor, math.floor(section_head * 0.72), 14)
+    local band_head = math.max(math.floor((plan.band_head or section_head) * 0.85), math.floor(17 * scale + 0.5), 13)
+    local hero_label = math.max(math.floor((plan.hero_label or section_head) * 0.88), math.floor(15 * scale + 0.5), 12)
     local hero_value = math.max(math.floor((plan.hero_value or header) * 0.86), 9)
     local band = plan.reading_h or plan.row_h or 88
     local row_title
@@ -309,11 +312,11 @@ local function buildFaces(plan)
         row_title = Ui.rowTitlePx(band, scale)
     end
     local row_small = math.max(row_title - math.floor(scale * 3), 11)
-    local footer = math.max(math.floor((plan.footer or 26) * 0.6), 9)
-    --: Paragraph type. The plan carries the deliberate size (`Ui.bodyType`), so
-    --: this face is the size the line box was derived FROM and not a fraction of
-    --: whatever box was left over: 82 % fill instead of a 41 px box drawing 16 px
-    --: glyphs (39 %) on a Paperwhite 5.
+    -- Decouple footer/metadata face from the 44-unit touch band so raising hit
+    -- targets never inflates footer text past book titles or overflows the
+    -- heatmap legend.
+    local footer = math.max(math.floor((Ui.tokens.page_footer_px_units or 18) * scale + 0.5), 12)
+    local body_px = math.max(math.floor(tonumber(plan.body_px) or 0), math.floor(18 * scale + 0.5), 10)
     return {
         header = face("cfont", header, scale),
         title = face("cfont", math.floor(plan.header * 0.52), scale),
@@ -325,11 +328,11 @@ local function buildFaces(plan)
         row_small = face("cfont", math.max(row_small, 10), scale),
         row_value = face("cfont", math.max(row_title, 12), scale),
         footer = face("cfont", math.max(footer, 10), scale),
-        body = face("cfont", math.max(math.floor(tonumber(plan.body_px) or 0), row_small, 10), scale),
+        body = face("cfont", body_px, scale),
     }
 end
 
---- Builds the header row: back, title, optional search, overflow.
+--- Builds the header row: back, title, optional extra/queue/search, overflow.
 -- @tparam table self page
 -- @treturn table widget
 function PageWidget:buildHeader()
@@ -339,12 +342,19 @@ function PageWidget:buildHeader()
     local has_search = type(actions) == "table" and actions.search == true
     local extra = type(actions) == "table" and type(actions.extra) == "table"
         and type(actions.extra.action) == "table" and actions.extra or nil
+    local queue = type(actions) == "table" and type(actions.queue) == "table"
+        and type(actions.queue.action) == "table" and actions.queue or nil
 
-    local back_w = math.floor(width * 0.14)
-    local overflow_w = (has_search or extra) and math.floor(width * 0.10) or math.floor(width * 0.14)
+    local thickness = plan.hairline or 1
+    local btn_pad = math.max(math.floor((plan.gap or 8) / 2), 3)
+    local btn_h = math.max(plan.header - 2 * btn_pad, 18)
+
+    local back_w = math.floor(width * 0.12)
+    local overflow_w = (has_search or extra or queue) and math.floor(width * 0.10) or math.floor(width * 0.14)
     local search_w = has_search and math.floor(width * 0.20) or 0
-    local extra_w = extra and math.floor(width * 0.24) or 0
-    local title_w = math.max(width - back_w - search_w - extra_w - overflow_w, 1)
+    local queue_w = queue and math.floor(width * 0.14) or 0
+    local extra_w = extra and math.floor(width * 0.23) or 0
+    local title_w = math.max(width - back_w - search_w - queue_w - extra_w - overflow_w, 1)
 
     local back = LeftContainer:new{
         dimen = Geom:new{ w = back_w, h = plan.header },
@@ -354,9 +364,22 @@ function PageWidget:buildHeader()
         dimen = Geom:new{ w = title_w, h = plan.header },
         label(self.model.title or "", self.faces.title, { bold = true, width = title_w, align = "center" }),
     }
+    local overflow_inner_w = math.max(overflow_w - 4 - 2 * thickness, 1)
+    local overflow_inner_h = math.max(btn_h - 2 * thickness, 1)
+    local overflow_box = FrameContainer:new{
+        radius = Ui.tokens.corner_radius,
+        bordersize = thickness,
+        padding = 0,
+        color = COLOR_BORDER,
+        background = COLOR_WHITE,
+        CenterContainer:new{
+            dimen = Geom:new{ w = overflow_inner_w, h = overflow_inner_h },
+            label(Ui.GLYPH.overflow, self.faces.header, { width = overflow_inner_w, align = "center" }),
+        },
+    }
     local overflow = RightContainer:new{
         dimen = Geom:new{ w = overflow_w, h = plan.header },
-        label(Ui.GLYPH.overflow, self.faces.header, { width = overflow_w, align = "right" }),
+        overflow_box,
     }
 
     local back_panel = Panel:new{
@@ -386,11 +409,53 @@ function PageWidget:buildHeader()
         self:register(extra_panel)
         group[#group + 1] = extra_panel
     end
+    if queue then
+        local q_inner_w = math.max(queue_w - 4 - 2 * thickness, 1)
+        local q_inner_h = math.max(btn_h - 2 * thickness, 1)
+        local q_frame = FrameContainer:new{
+            radius = Ui.tokens.corner_radius,
+            bordersize = thickness,
+            padding = 0,
+            color = COLOR_BLACK,
+            background = COLOR_BLACK,
+            CenterContainer:new{
+                dimen = Geom:new{ w = q_inner_w, h = q_inner_h },
+                label(queue.label or "", self.faces.footer, {
+                    bold = true,
+                    color = COLOR_WHITE,
+                    width = q_inner_w,
+                    align = "center",
+                }),
+            },
+        }
+        local q_panel = Panel:new{
+            child = CenterContainer:new{
+                dimen = Geom:new{ w = queue_w, h = plan.header },
+                q_frame,
+            },
+            action = queue.action,
+        }
+        self:register(q_panel)
+        group[#group + 1] = q_panel
+    end
     if has_search then
         local search_text = actions.search_label or "Search"
-        local search = RightContainer:new{
+        local s_inner_w = math.max(search_w - 4 - 2 * thickness, 1)
+        local s_inner_h = math.max(btn_h - 2 * thickness, 1)
+        local search_frame = FrameContainer:new{
+            radius = Ui.tokens.corner_radius,
+            bordersize = thickness,
+            padding = 0,
+            color = COLOR_BORDER,
+            background = COLOR_WHITE,
+            CenterContainer:new{
+                dimen = Geom:new{ w = s_inner_w, h = s_inner_h },
+                label(search_text, self.faces.heading, { bold = true, width = s_inner_w, align = "center" }),
+            },
+        }
+        local search = CenterContainer:new{
             dimen = Geom:new{ w = search_w, h = plan.header },
-            label(search_text, self.faces.heading, { bold = true, width = search_w, align = "right" }),
+            search_frame,
         }
         local search_panel = Panel:new{
             child = search,
@@ -755,23 +820,45 @@ function PageWidget:buildBookHero(block)
         meta_stack[#meta_stack + 1] = label(title_lines[idx], self.faces.row_title, { bold = true, width = text_w })
     end
 
+    local chip_h = plan.chip_h or math.max(line_h, math.floor((Ui.tokens.page_chip_h_units or 44) * (plan.scale or 1) + 0.5))
+    local chip_pad = math.max(math.floor((plan.gap or 8) / 2), 4)
+    local chip_border = plan.hairline or 1
+
+    local function chipPanel(text, bold_text, fg_color, action)
+        local inner_w = math.max(text_w - 2 * chip_border - 2 * chip_pad, 1)
+        local inner_h = math.max(chip_h - 2 * chip_border, 1)
+        local chip_frame = FrameContainer:new{
+            radius = Ui.tokens.corner_radius,
+            bordersize = chip_border,
+            padding = 0,
+            color = COLOR_BORDER,
+            background = COLOR_WHITE,
+            HorizontalGroup:new{
+                align = "center",
+                HorizontalSpan:new{ width = chip_pad },
+                LeftContainer:new{
+                    dimen = Geom:new{ w = inner_w, h = inner_h },
+                    label(text, self.faces.row_small, {
+                        bold = bold_text,
+                        width = inner_w,
+                        color = fg_color,
+                    }),
+                },
+                HorizontalSpan:new{ width = chip_pad },
+            },
+        }
+        local panel = Panel:new{
+            child = chip_frame,
+            action = action,
+        }
+        self:register(panel)
+        return panel
+    end
+
     if block.author and block.author ~= "" then
         meta_stack[#meta_stack + 1] = VerticalSpan:new{ width = sec_gap }
         if block.author_action then
-            local author_widget = LeftContainer:new{
-                dimen = Geom:new{ w = text_w, h = line_h },
-                label(block.author .. " " .. Ui.GLYPH.chevron, self.faces.row_small, {
-                    bold = true,
-                    width = text_w,
-                    color = COLOR_BLACK,
-                }),
-            }
-            local author_panel = Panel:new{
-                child = author_widget,
-                action = block.author_action,
-            }
-            self:register(author_panel)
-            meta_stack[#meta_stack + 1] = author_panel
+            meta_stack[#meta_stack + 1] = chipPanel(block.author .. " " .. Ui.GLYPH.chevron, true, COLOR_BLACK, block.author_action)
         else
             meta_stack[#meta_stack + 1] = label(block.author, self.faces.row_small, {
                 width = text_w,
@@ -781,20 +868,12 @@ function PageWidget:buildBookHero(block)
     end
 
     if block.series and block.series ~= "" then
+        meta_stack[#meta_stack + 1] = VerticalSpan:new{ width = sec_gap }
         local series_text = block.series_action
             and (block.series .. " " .. Ui.GLYPH.chevron)
             or block.series
         if block.series_action then
-            local series_widget = LeftContainer:new{
-                dimen = Geom:new{ w = text_w, h = line_h },
-                label(series_text, self.faces.row_small, { width = text_w, color = COLOR_MUTED }),
-            }
-            local series_panel = Panel:new{
-                child = series_widget,
-                action = block.series_action,
-            }
-            self:register(series_panel)
-            meta_stack[#meta_stack + 1] = series_panel
+            meta_stack[#meta_stack + 1] = chipPanel(series_text, false, COLOR_BLACK, block.series_action)
         else
             meta_stack[#meta_stack + 1] = label(series_text, self.faces.row_small, {
                 width = text_w,
@@ -935,6 +1014,84 @@ function PageWidget:buildActionBar(block)
     return stack
 end
 
+--- Renders a grid of square-cornered tappable chips (for Discover/Filter & Letter Jump).
+-- @tparam table self page
+-- @tparam table block { heading, cols, chips = { { label, active, action }... } }
+-- @treturn table widget
+function PageWidget:buildChipGrid(block)
+    local plan = self.plan
+    local width = plan.content_w
+    local chips = block.chips or {}
+    local stack = VerticalGroup:new{ align = "left" }
+    if block.heading then
+        stack[#stack + 1] = self:buildSectionHeading(block.heading)
+    end
+    if #chips == 0 then return stack end
+
+    local cols = math.max(math.floor(tonumber(block.cols) or 3), 1)
+    local chip_h = plan.chip_h or math.max(math.floor((Ui.tokens.page_chip_h_units or 44) * (plan.scale or 1) + 0.5), 36)
+    local thickness = plan.hairline or 1
+    local chip_gap = math.max(math.floor(plan.gap or 8), 4)
+    local row_gap = math.max(math.floor((plan.gap or 8) / 2), 3)
+    local chip_w = math.max(math.floor((width - (cols - 1) * chip_gap) / cols), 1)
+    local inner_w = math.max(chip_w - 2 * thickness, 1)
+    local inner_h = math.max(chip_h - 2 * thickness, 1)
+
+    for start_idx = 1, #chips, cols do
+        local hgroup = HorizontalGroup:new{ align = "center" }
+        for c_idx = 0, cols - 1 do
+            local chip = chips[start_idx + c_idx]
+            if chip then
+                local is_active = chip.active == true
+                local fg = is_active and COLOR_WHITE or COLOR_BLACK
+                local bg = is_active and COLOR_BLACK or COLOR_WHITE
+                local border = is_active and COLOR_BLACK or COLOR_BORDER
+                local frame = FrameContainer:new{
+                    radius = Ui.tokens.corner_radius,
+                    bordersize = thickness,
+                    padding = 0,
+                    color = border,
+                    background = bg,
+                    CenterContainer:new{
+                        dimen = Geom:new{ w = inner_w, h = inner_h },
+                        label(chip.label or "", self.faces.heading, {
+                            bold = is_active or chip.bold == true,
+                            color = fg,
+                            width = inner_w,
+                            align = "center",
+                        }),
+                    },
+                }
+                if type(chip.action) == "table" then
+                    local focus_line = LineWidget:new{
+                        dimen = Geom:new{ w = chip_w, h = thickness },
+                        background = COLOR_DIVIDER,
+                    }
+                    local panel = Panel:new{
+                        child = VerticalGroup:new{ align = "left", frame, focus_line },
+                        action = chip.action,
+                        focus_line = focus_line,
+                    }
+                    self:registerFocusable(panel)
+                    hgroup[#hgroup + 1] = panel
+                else
+                    hgroup[#hgroup + 1] = frame
+                end
+            else
+                hgroup[#hgroup + 1] = HorizontalSpan:new{ width = chip_w }
+            end
+            if c_idx < cols - 1 then
+                hgroup[#hgroup + 1] = HorizontalSpan:new{ width = chip_gap }
+            end
+        end
+        stack[#stack + 1] = hgroup
+        if start_idx + cols <= #chips then
+            stack[#stack + 1] = VerticalSpan:new{ width = row_gap }
+        end
+    end
+    return stack
+end
+
 --- Renders wrapped synopsis / body lines, optional tags & device metadata.
 -- @tparam table self page
 -- @tparam table block { heading, lines, muted, tags, meta, action }
@@ -1001,13 +1158,13 @@ function PageWidget:buildQuoteRow(row, height)
     for idx = 1, #lines do
         stack[#stack + 1] = LeftContainer:new{
             dimen = Geom:new{ w = width, h = line_h },
-            label(lines[idx], self.faces.row_small, { width = width, color = COLOR_BLACK }),
+            label(lines[idx], self.faces.body, { width = width, color = COLOR_BLACK }),
         }
     end
     if row.note and row.note ~= "" then
         stack[#stack + 1] = LeftContainer:new{
             dimen = Geom:new{ w = width, h = line_h },
-            label(Ui.GLYPH.section .. " " .. row.note, self.faces.row_small, {
+            label(Ui.GLYPH.section .. " " .. row.note, self.faces.body, {
                 width = width,
                 color = COLOR_MUTED,
             }),
@@ -1245,7 +1402,9 @@ function PageWidget:buildFooter()
                         align = "center",
                     }),
                 },
-                action = { kind = "page_jump", pager = pager },
+                action = type(footer.summary_action) == "table"
+                    and footer.summary_action
+                    or { kind = "page_jump", pager = pager },
             }
             self:register(summary_panel)
             row[#row + 1] = summary_panel
@@ -1517,6 +1676,9 @@ function PageWidget:init()
         elseif block.kind == "action_bar" then
             content[#content + 1] = VerticalSpan:new{ width = section_gap }
             content[#content + 1] = self:buildActionBar(block)
+        elseif block.kind == "chip_grid" then
+            content[#content + 1] = VerticalSpan:new{ width = section_gap }
+            content[#content + 1] = self:buildChipGrid(block)
         elseif block.kind == "text_body" then
             content[#content + 1] = VerticalSpan:new{ width = section_gap }
             content[#content + 1] = self:buildTextBody(block)
@@ -1709,25 +1871,22 @@ function PageWidget:panelAt(pos)
     return best
 end
 
---- Long-press: dispatches row quick actions when registered.
+--- Long-press: dispatches row quick actions when registered, sharing `panelAt` tap slop.
 function PageWidget:onHoldSelect(event_arg, ges)
     if type(ges) ~= "table" or ges.pos == nil then ges = event_arg end
     if not ges or not ges.pos or not self.panels then return false end
-    for panel_index = #self.panels, 1, -1 do
-        local panel = self.panels[panel_index]
-        if panel.dimen and ges.pos:intersectWith(panel.dimen) then
-            local target = panel.hold_action or panel.action
-            if target and type(self.on_hold) == "function" then
-                if panel.focus_line then
-                    if self.focus_index and self.focus_panels and self.focus_panels[self.focus_index] then
-                        self.focus_panels[self.focus_index]:setFocused(false)
-                    end
-                    panel:setFocused(true)
-                end
-                self.on_hold(target, panel)
-                return true
+    local panel = self:panelAt(ges.pos)
+    if not panel then return false end
+    local target = panel.hold_action or panel.action
+    if target and type(self.on_hold) == "function" then
+        if panel.focus_line then
+            if self.focus_index and self.focus_panels and self.focus_panels[self.focus_index] then
+                self.focus_panels[self.focus_index]:setFocused(false)
             end
+            panel:setFocused(true)
         end
+        self.on_hold(target, panel)
+        return true
     end
     return false
 end

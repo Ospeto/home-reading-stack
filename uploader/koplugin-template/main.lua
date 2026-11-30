@@ -213,6 +213,8 @@ local function describeError(err)
     local code = type(err) == "string" and err or tostring(err or "")
     if code == "not_configured" then
         return _("Download the plugin again from the LightHouse server (Guide → KOReader plugin).")
+    elseif code == "offline" then
+        return _("Turn on Wi-Fi to browse the server, or open books already on this device.")
     elseif code:match("^network_error") then
         return _("Could not reach the LightHouse server. Check Wi-Fi and the server address in the Connection screen.")
     elseif code == "https_unavailable" then
@@ -703,6 +705,8 @@ local function errorHeadline(err)
     local code = type(err) == "string" and err or tostring(err or "")
     if code == "not_configured" then
         return _("This plugin is not configured")
+    elseif code == "offline" then
+        return _("This device is offline")
     elseif code == "https_unavailable" then
         return _("No HTTPS support in this KOReader build")
     elseif code:match("^network_error") then
@@ -1271,27 +1275,57 @@ function LightHouse:buildSafeRow(builder, fallback_label)
     return { text = label, select_enabled = false, callback = function() end }
 end
 
---- Shows a designed failure or empty screen.
--- Same title, margins and row language as the view it replaces, plus an action
--- the reader can take: a failure is never a bare notice that vanishes.
+--- Shows a designed failure or empty screen as a unified PageWidget card.
+-- Falls back to `showMenu` only if PageWidget construction itself fails.
 -- @tparam table spec { title, headline, detail, actions = { {text, callback, bold} } }
 function LightHouse:showProblem(spec)
     spec = spec or {}
-    local items = {}
-    items[#items + 1] = self:buildRow{ primary = spec.headline, bold = true }
-    if spec.detail and spec.detail ~= "" then
-        items[#items + 1] = self:buildRow{ primary = spec.detail }
+    local plan = Ui.synopsisPlan(screenWidth(), screenHeight(), screenScale())
+    local model = Views.problemModel(spec, {
+        labels = self:pageLabels(),
+        body_chars = plan.body_chars,
+    })
+    local function dispatch(action)
+        if type(action) == "table" and action.kind == "problem_action" and type(action.callback) == "function" then
+            action.callback()
+        end
     end
-    local actions = spec.actions or {}
-    for action_index = 1, #actions do
-        local action = actions[action_index]
-        items[#items + 1] = self:buildRow{
-            primary = action.text,
-            bold = action.bold == true,
-            callback = action.callback,
-        }
+    if self._in_problem_fallback then
+        local items = {}
+        items[#items + 1] = self:buildRow{ primary = spec.headline, bold = true }
+        if spec.detail and spec.detail ~= "" then
+            items[#items + 1] = self:buildRow{ primary = spec.detail }
+        end
+        for action_index = 1, #(spec.actions or {}) do
+            local action = spec.actions[action_index]
+            items[#items + 1] = self:buildRow{
+                primary = action.text,
+                bold = action.bold == true,
+                callback = action.callback,
+            }
+        end
+        self:showMenu(spec.title or _("LightHouse library"), items, { covers = false })
+        return
     end
-    self:showMenu(spec.title or _("LightHouse library"), items, { covers = false })
+    self._in_problem_fallback = true
+    local ok_page = self:showPage(model, plan, { on_action = dispatch })
+    self._in_problem_fallback = nil
+    if not ok_page then
+        local items = {}
+        items[#items + 1] = self:buildRow{ primary = spec.headline, bold = true }
+        if spec.detail and spec.detail ~= "" then
+            items[#items + 1] = self:buildRow{ primary = spec.detail }
+        end
+        for action_index = 1, #(spec.actions or {}) do
+            local action = spec.actions[action_index]
+            items[#items + 1] = self:buildRow{
+                primary = action.text,
+                bold = action.bold == true,
+                callback = action.callback,
+            }
+        end
+        self:showMenu(spec.title or _("LightHouse library"), items, { covers = false })
+    end
 end
 
 --- Retry action for a failed view, reused by every failure screen.
@@ -1861,6 +1895,33 @@ function LightHouse:pageLabels()
         batch_done = _("Downloaded %1 of %2"),
         batch_stopped = _("Stopped after %1 of %2"),
         overflow_empty = _("No actions for this screen"),
+        queue_title = _("Download queue"),
+        queue_title_count = _("Download queue (%s)"),
+        queue_empty = _("Your download queue is empty"),
+        queue_empty_detail = _("Long-press any book or tap Add to queue on a book card to save it for later."),
+        download_all = _("Download all (%s)"),
+        clear_queue = _("Clear queue"),
+        retry_failed = _("Retry failed (%s)"),
+        last_batch_failures = _("LAST BATCH FAILURES"),
+        retry_short = _("Retry"),
+        browse_library = _("Browse library"),
+        discover_title = _("Discover & Filter"),
+        quick_filters = _("QUICK FILTERS"),
+        sort_order = _("SORT ORDER"),
+        recent_searches = _("RECENT SEARCHES"),
+        type_search = _("Search by title, author…"),
+        type_search_short = _("Keyboard"),
+        filter_all = _("All books"),
+        filter_on_device = _("On device"),
+        filter_burmese = _("Burmese"),
+        jump_title = _("Jump to letter / script"),
+        latin_letters = _("LATIN A–Z"),
+        myanmar_letters = _("MYANMAR က–အ"),
+        full_synopsis_title = _("Synopsis"),
+        add_to_queue = _("Add to queue"),
+        remove_from_queue = _("Remove from queue"),
+        back_label = _("Back"),
+        menu_summary = _("Commands"),
     }
 end
 
@@ -2158,22 +2219,33 @@ function LightHouse:showPage(model, plan, handlers)
     return page
 end
 
---- The overflow screen behind the header's ⋮, as a native page.
+--- The overflow Command Hub behind the header's ⋮, as a paged native page.
 --
--- Every screen in the plugin is one tap away from here, and so is everything
--- this screen can do, but they are told apart: navigation in one section, this
--- screen's own actions in another, settings last. The old sheet was a stock
--- dialog: seven buttons to a row about five characters wide on a 600 px panel,
--- a title that always claimed "LightHouse library" whatever screen the reader
--- was on, and a `Close` button whose callback was empty. It is a page now, so
--- every action gets a full-width row with a real tap target, the title names
--- the screen the reader came from, and Back closes it because it is a level.
-function LightHouse:showPageOverflow()
+-- Paginated cleanly so every shipping device keeps all rows inside the screen,
+-- and pops the `overflow` level from `self.nav` before executing any action so
+-- Back never traps the reader back inside the Command Hub.
+-- @number[opt] page_num 1-based page number (default 1)
+function LightHouse:showPageOverflow(page_num)
     self:closeOverflow()
     local state = self.library_state
     local ctx = self.view_context or {}
     local view_kind = state and "library" or Status.str(ctx.kind, "stats")
     local groups = {}
+
+    local function popOverflowAndRun(fn)
+        local stack = self:navStack()
+        local top = Nav.top(stack)
+        if top and top.kind == "overflow" then
+            local prev = Nav.up(stack)
+            self:dismissWidget(self.page)
+            self.page = nil
+            if prev and prev.widget and prev.surface == "page" then
+                self.page = prev.widget
+                UIManager:setDirty(prev.widget, "ui")
+            end
+        end
+        fn()
+    end
 
     -- Each action records itself against the section it belongs to.
     local function section(heading, note)
@@ -2191,8 +2263,7 @@ function LightHouse:showPageOverflow()
             action = {
                 kind = "overflow_action",
                 run = function()
-                    self:closeOverflow()
-                    fn()
+                    popOverflowAndRun(fn)
                 end,
             },
         }
@@ -2252,11 +2323,9 @@ function LightHouse:showPageOverflow()
             end)
         end
         local q_count = Queue.count(G_reader_settings)
-        if q_count > 0 then
-            addAction(actions, T(_("Queue (%1)"), tostring(q_count)), function()
-                self:showDownloadQueue()
-            end)
-        end
+        addAction(actions, q_count > 0 and T(_("Queue (%1)"), tostring(q_count)) or _("Download queue"), function()
+            self:showDownloadQueue()
+        end, { value = Ui.GLYPH.chevron })
     else
         addAction(actions, _("Refresh"), function()
             if view_kind == "reading" then
@@ -2267,6 +2336,8 @@ function LightHouse:showPageOverflow()
                 self:showStorage{ page = ctx.page or 1, refresh = true }
             elseif view_kind == "book" and ctx.entry then
                 self:openBookDetails(ctx.entry)
+            elseif view_kind == "queue" then
+                self:showDownloadQueue{ page = ctx.page or 1 }
             else
                 self:showStats()
             end
@@ -2285,10 +2356,10 @@ function LightHouse:showPageOverflow()
             end
         end
         local q_count = Queue.count(G_reader_settings)
-        if q_count > 0 then
-            addAction(actions, T(_("Queue (%1)"), tostring(q_count)), function()
+        if view_kind ~= "queue" then
+            addAction(actions, q_count > 0 and T(_("Queue (%1)"), tostring(q_count)) or _("Download queue"), function()
                 self:showDownloadQueue()
-            end)
+            end, { value = Ui.GLYPH.chevron })
         end
         addAction(actions, _("Search"), function() self:showSearchDialog() end)
     end
@@ -2308,14 +2379,11 @@ function LightHouse:showPageOverflow()
         end
     end
 
-    -- Settings.
+    -- Settings & Tools (full main-menu parity).
     local settings = section(_("Settings"), nil)
     addAction(settings, _("Cover thumbnails"), function()
         self:toggleCovers()
         self._library_plan = nil
-        -- Toggling covers changes the band every row draws in, so the screen
-        -- underneath is rebuilt on the way back rather than redrawn with the
-        -- old plan.
         if state then
             self:openLibrary{ page = state.page }
         elseif view_kind == "reading" then
@@ -2326,10 +2394,24 @@ function LightHouse:showPageOverflow()
             self:showHighlights(ctx.record, { page = ctx.page or 1 })
         elseif view_kind == "storage" then
             self:showStorage{ page = ctx.page or 1 }
+        elseif view_kind == "queue" then
+            self:showDownloadQueue{ page = ctx.page or 1 }
         else
             self:showStats()
         end
     end, { value = self:coversEnabled() and _("On") or _("Off") })
+    addAction(settings, _("Auto-sync highlights"), function()
+        self:toggleAutoSyncHighlights()
+    end, { value = self:autoSyncHighlightsEnabled() and _("On") or _("Off") })
+    addAction(settings, _("Suggest next volume"), function()
+        self:toggleNextVolumePrompt()
+    end, { value = self:nextVolumePromptEnabled() and _("On") or _("Off") })
+    addAction(settings, _("Index local books"), function()
+        self:indexLocalBooks()
+    end, { value = Ui.GLYPH.chevron })
+    addAction(settings, _("Diagnostics"), function()
+        self:runDiagnostics()
+    end, { value = Ui.GLYPH.chevron })
     addAction(settings, _("Update"), function()
         self:checkForPluginUpdate()
     end, { value = Ui.GLYPH.chevron })
@@ -2337,8 +2419,7 @@ function LightHouse:showPageOverflow()
         self:showConnection(Client.isConfigured(config))
     end, { value = Ui.GLYPH.chevron })
 
-    -- The title names the screen the reader is on, because that is the question
-    -- this screen answers: "what else can I do from HERE".
+    -- The title names the screen the reader is on.
     local screen_title = _("LightHouse library")
     if state then
         local model = self.last_page_model
@@ -2350,6 +2431,8 @@ function LightHouse:showPageOverflow()
         screen_title = _("Highlights")
     elseif view_kind == "storage" then
         screen_title = _("Device storage")
+    elseif view_kind == "queue" then
+        screen_title = _("Download queue")
     elseif view_kind == "book" and type(ctx.entry) == "table" then
         local book_title = Ui.rowTitle(ctx.entry.title)
         screen_title = book_title ~= "" and book_title or screen_title
@@ -2357,19 +2440,14 @@ function LightHouse:showPageOverflow()
         screen_title = _("Reading stats")
     end
 
-    -- Only the sections that drew a row: an empty "Browse as" would read as a
-    -- screen that failed to load its own options.
     local drawn = {}
     for group_index = 1, #groups do
         if #groups[group_index].rows > 0 then drawn[#drawn + 1] = groups[group_index] end
     end
-    -- One heading band per section, plus their gaps, held back before the rows
-    -- are counted: the same "reserve what is drawn above" rule the list uses
-    -- for its switch and its progress band.
-    local section_units = 0
-    if #drawn > 0 then
-        section_units = #drawn * (Ui.tokens.page_section_head_units + Ui.tokens.page_gap_units)
-    end
+    -- Reserve up to 3 section headers per page so every paginated page stays
+    -- strictly inside `plan.height` with zero clipping.
+    local max_sections_per_page = math.min(#drawn, 3)
+    local section_units = max_sections_per_page * (Ui.tokens.page_section_head_units + Ui.tokens.page_gap_units)
     local plan = Ui.listPlan(screenWidth(), screenHeight(), screenScale(), {
         with_switch = false,
         with_covers = false,
@@ -2377,8 +2455,11 @@ function LightHouse:showPageOverflow()
         min_rows = 3,
     })
     local labels = self:pageLabels()
+    local page = math.max(math.floor(tonumber(page_num) or 1), 1)
     local model = Views.overflowModel({ title = screen_title, groups = drawn }, {
         labels = labels,
+        page = page,
+        page_size = math.max(plan.rows, 1),
         footer_left = _("Back"),
         footer_right = _("Tap a row to run it"),
     })
@@ -2386,10 +2467,14 @@ function LightHouse:showPageOverflow()
         if type(action) ~= "table" then return end
         if action.kind == "overflow_action" and type(action.run) == "function" then
             action.run()
+        elseif action.kind == "page" then
+            self:showPageOverflow(action.page)
+        elseif action.kind == "page_jump" then
+            self:showPageJumpDialog(action.pager or model.pager, function(target)
+                self:showPageOverflow(target)
+            end)
         end
     end
-    -- A level of its own, so Back dismisses the screen and returns to whatever
-    -- the reader was looking at, with that screen's state untouched.
     self:showLevel({ kind = "overflow", key = "overflow", surface = "page" }, function()
         self:showPage(model, plan, { on_action = dispatch })
     end)
@@ -2603,9 +2688,13 @@ function LightHouse:openBookDetails(entry)
         end)
     end
 
+    local is_queued = Queue.has(G_reader_settings, target)
+    local q_count = Queue.count(G_reader_settings)
     local preview = Views.bookDetailModel(target, {
         labels = self:pageLabels(),
         local_path = local_path,
+        queued = is_queued,
+        queue_count = q_count,
     })
     local btn_count = 0
     for b_idx = 1, #(preview.blocks or {}) do
@@ -2621,6 +2710,8 @@ function LightHouse:openBookDetails(entry)
     local model = Views.bookDetailModel(target, {
         labels = self:pageLabels(),
         local_path = local_path,
+        queued = is_queued,
+        queue_count = q_count,
         body_lines = plan.body_lines,
         body_chars = plan.body_chars,
     })
@@ -2632,6 +2723,10 @@ function LightHouse:openBookDetails(entry)
             self:openBookFile(action.path or local_path)
         elseif action.kind == "download" then
             self:downloadEntry(action.entry or target)
+        elseif action.kind == "toggle_queue" then
+            self:toggleBookInQueue(action.entry or target)
+        elseif action.kind == "open_queue" then
+            self:showDownloadQueue()
         elseif action.kind == "filter_author" then
             self:openLibrary{
                 mode = "books",
@@ -2935,6 +3030,8 @@ function LightHouse:runBatchDownloads(items, options, on_complete)
 end
 
 --- Toggles a book in the persistent "Download Later" reading queue.
+-- Immediately refreshes an active Library or Book Detail view so the Queued
+-- badge, header pill, and button state update without waiting for a page turn.
 -- @tparam table entry catalog or detail entry
 -- @treturn boolean true when added to queue, false when removed
 -- @treturn number current queue size
@@ -2956,6 +3053,12 @@ function LightHouse:toggleBookInQueue(entry)
     local title = Ui.rowTitle(target.title)
     if title == "" then title = _("Untitled") end
     local is_queued, count = Queue.toggle(G_reader_settings, target)
+    local top = Nav.top(self:navStack())
+    if top and top.kind == "library" and self.library_state and self.page then
+        self:redrawLibrary()
+    elseif top and top.kind == "book" and self.view_context and self.view_context.entry and self.page then
+        self:openBookDetails(self.view_context.entry)
+    end
     if is_queued then
         notice(T(_("Added “%1” to download queue (%2)."), title, tostring(count)), 3)
     else
@@ -3041,6 +3144,99 @@ function LightHouse:onBatchProgress(index, total, label)
     self:showPage(page_state.model, page_state.plan, page_state.handlers)
 end
 
+--- Retries the failed items recorded from the previous batch download.
+-- @tparam[opt] table options forwarded to `runBatchDownloads`
+-- @treturn number retried count
+function LightHouse:retryFailedBatchItems(options)
+    local failed = type(self._last_batch_failures) == "table" and self._last_batch_failures or {}
+    if #failed == 0 then
+        notice(_("No failed downloads to retry."), 3)
+        return 0
+    end
+    if not Client.isConfigured(config) then
+        notice(describeError("not_configured"), 4)
+        return 0
+    end
+    if not NetworkMgr:isOnline() then
+        NetworkMgr:willRerunWhenOnline(function() self:retryFailedBatchItems(options) end)
+        return 0
+    end
+
+    local dir = self:getDownloadDir()
+    if not makeDirs(dir) then
+        notice(T(_("Cannot create the download folder %1"), dir))
+        return 0
+    end
+
+    local retry_items = {}
+    for idx = 1, #failed do
+        local item = failed[idx]
+        local bid = Status.num(item and item.book_id)
+        local url = Status.str(item and item.url)
+        if url == "" and bid then
+            url = Client.buildUrl(config, string.format("/api/books/%d/download/epub", math.floor(bid)))
+        end
+        local filepath = Status.str(item and item.filepath)
+        if filepath == "" then
+            filepath = dir .. "/" .. buildFilename({ book_id = bid, title = item and item.label })
+        end
+        if url ~= "" then
+            retry_items[#retry_items + 1] = {
+                key = item.key or (bid and ("id:" .. tostring(math.floor(bid))) or url),
+                book_id = bid,
+                label = Status.str(item.label, _("Untitled")),
+                url = url,
+                filepath = filepath,
+                skip_if_exists = true,
+            }
+        end
+    end
+    if #retry_items == 0 then
+        self._last_batch_failures = nil
+        notice(_("No retryable download links remain."), 3)
+        return 0
+    end
+
+    self:beginBatch(#retry_items)
+    self:runBatchDownloads(retry_items, self:batchOptions(options), function(res)
+        if type(res.completed_keys) == "table" then
+            Queue.removeMany(G_reader_settings, res.completed_keys)
+        end
+        self:finishBatch(res.newly_downloaded)
+        if res.failed == 0 and not res.cancelled then
+            self._last_batch_failures = nil
+            notice(T(_("Downloaded %1 retried book(s)."), tostring(res.downloaded)), 4)
+        else
+            self:showBatchFailureReport(
+                T(_("Retried %1 of %2 book(s) (%3 failed)."),
+                    tostring(res.downloaded), tostring(res.total), tostring(res.failed)),
+                res
+            )
+        end
+    end)
+    return #retry_items
+end
+
+--- Records failed batch items and presents a persistent ConfirmBox with 1-tap retry.
+-- Replaces the transient 8-second toast that dropped failure details past 3 items.
+-- @string headline summary line
+-- @tparam table res `Sync.runBatchDownloads` result
+function LightHouse:showBatchFailureReport(headline, res)
+    local failed_items = type(res) == "table" and type(res.failed_items) == "table" and res.failed_items or {}
+    self._last_batch_failures = #failed_items > 0 and failed_items or nil
+    local detail = describeBatchFailures(res)
+    local body = headline .. detail
+    local ConfirmBox = require("ui/widget/confirmbox")
+    UIManager:show(squareWidget(ConfirmBox, {
+        text = body,
+        cancel_text = _("Close"),
+        ok_text = _("Retry failed"),
+        ok_callback = function()
+            self:retryFailedBatchItems()
+        end,
+    }))
+end
+
 --- Downloads all books in the persistent "Download Later" queue.
 -- Keeps any failed or cancelled items in the queue for one-tap resume.
 -- @tparam[opt] table options forwarded to `runBatchDownloads`
@@ -3095,139 +3291,163 @@ function LightHouse:downloadQueuedBooks(options)
         if type(res.completed_keys) == "table" then
             Queue.removeMany(G_reader_settings, res.completed_keys)
         end
-        -- The queue changed, and so did the rows: the band goes, the list is
-        -- redrawn from the same state, and a volume that landed no longer reads
-        -- "Unread".
         self:finishBatch(res.newly_downloaded)
+        local top = Nav.top(self:navStack())
+        if top and top.kind == "queue" then
+            self:showDownloadQueue{ page = 1 }
+        end
         if res.cancelled then
             local left = Queue.count(G_reader_settings)
             notice(T(_("Cancelled after downloading %1 of %2 book(s) (%3 still queued)."),
                 tostring(res.downloaded), tostring(res.total), tostring(left)), 5)
         elseif res.failed == 0 then
+            self._last_batch_failures = nil
             notice(T(_("Downloaded %1 queued book(s)."), tostring(res.downloaded)), 4)
         else
-            notice(T(_("Downloaded %1 of %2 queued book(s) (%3 failed; kept in queue)."),
-                tostring(res.downloaded), tostring(res.total), tostring(res.failed))
-                .. describeBatchFailures(res), 8)
+            self:showBatchFailureReport(
+                T(_("Downloaded %1 of %2 queued book(s) (%3 failed; kept in queue)."),
+                    tostring(res.downloaded), tostring(res.total), tostring(res.failed)),
+                res
+            )
         end
     end)
     return #batch_items
 end
 
---- Opens the interactive "Download Later" queue manager dialog.
--- @treturn number number of queued books shown (0 when empty)
-function LightHouse:showDownloadQueue()
+--- Opens the unified native PageWidget "Download Later" queue & batch failure manager.
+-- @tparam[opt] table options { page = number }
+-- @treturn number number of queued books shown
+function LightHouse:showDownloadQueue(options)
+    options = type(options) == "table" and options or {}
+    local page = math.max(math.floor(tonumber(options.page) or 1), 1)
     local queued = Queue.list(G_reader_settings)
-    if #queued == 0 then
-        notice(_("Download queue is empty. Long-press any book to add it."), 4)
-        return 0
+    local failures = type(self._last_batch_failures) == "table" and self._last_batch_failures or {}
+
+    local extra_units = (#queued > 0 or #failures > 0) and (Ui.tokens.page_action_h_units + Ui.tokens.page_gap_units) or 0
+    if #failures > 0 and page == 1 then
+        extra_units = extra_units + Ui.tokens.page_section_head_units + math.min(#failures, 3) * Ui.tokens.page_list_compact_units
     end
+    local plan = Ui.listPlan(screenWidth(), screenHeight(), screenScale(), {
+        with_switch = false,
+        with_covers = false,
+        extra_units = extra_units,
+        min_rows = 2,
+    })
+    local page_size = math.max(math.min(plan.rows, pageSize()), 1)
+    local model = Views.queueModel(queued, failures, {
+        labels = self:pageLabels(),
+        page = page,
+        page_size = page_size,
+        body_chars = math.max(math.floor(plan.content_w / 14), 24),
+    })
+    if model.pager and model.pager.page then page = model.pager.page end
 
-    local queue_menu
-    local items = {
-        {
-            text = T(_("Download all (%1)"), tostring(#queued)),
-            bold = true,
-            callback = function()
-                self:dismissWidget(queue_menu)
-                queue_menu = nil
-                self:downloadQueuedBooks()
-            end,
-        },
-        {
-            text = _("Clear queue"),
-            callback = function()
-                local ConfirmBox = require("ui/widget/confirmbox")
-                UIManager:show(squareWidget(ConfirmBox, {
-                    text = T(_("Clear %1 book(s) from the download queue?"), tostring(#queued)),
-                    ok_text = _("Clear queue"),
-                    ok_callback = function()
-                        Queue.clear(G_reader_settings)
-                        self:dismissWidget(queue_menu)
-                        queue_menu = nil
-                        notice(_("Download queue cleared."), 3)
-                    end,
-                }))
-            end,
-        },
-    }
-
-    for idx = 1, #queued do
-        local entry = queued[idx]
+    local function showItemActions(entry)
+        if type(entry) ~= "table" then return end
         local row_title = Ui.rowTitle(entry.title)
         if row_title == "" then row_title = _("Untitled") end
-        local authors = Status.str(entry.authors)
-        local label = authors ~= "" and (row_title .. " — " .. authors) or row_title
-        items[#items + 1] = {
-            text = label,
-            callback = function()
-                local target = {}
-                for k, v in pairs(entry) do target[k] = v end
-                local bid = Status.num(target.book_id)
-                if not target.download_href and bid then
-                    target.download_href = Client.buildUrl(
-                        config,
-                        string.format("/api/books/%d/download/epub", math.floor(bid))
-                    )
-                end
-                local action_dlg
-                local function closeAction()
-                    if action_dlg then
-                        self:dismissWidget(action_dlg)
-                        action_dlg = nil
-                    end
-                end
-                local function downloadNow()
-                    closeAction()
-                    self:dismissWidget(queue_menu)
-                    queue_menu = nil
-                    self:downloadEntry(target)
-                end
-                local function removeItem()
-                    closeAction()
-                    Queue.remove(G_reader_settings, entry)
-                    self:dismissWidget(queue_menu)
-                    queue_menu = nil
-                    notice(T(_("Removed “%1” from download queue."), row_title), 3)
-                    if Queue.count(G_reader_settings) > 0 then
-                        self:showDownloadQueue()
-                    end
-                end
-                local ok_bd, ButtonDialog = pcall(require, "ui/widget/buttondialog")
-                if ok_bd and type(ButtonDialog) == "table" and type(ButtonDialog.new) == "function" then
-                    action_dlg = squareWidget(ButtonDialog, {
-                        title = label,
-                        buttons = {
-                            {
-                                { text = _("Download now"), callback = downloadNow },
-                                { text = _("Remove from queue"), callback = removeItem },
-                            },
-                            {
-                                { text = _("Cancel"), callback = closeAction },
-                            },
-                        },
-                    })
-                    UIManager:show(action_dlg)
-                else
-                    local ConfirmBox = require("ui/widget/confirmbox")
-                    UIManager:show(squareWidget(ConfirmBox, {
-                        text = label,
-                        ok_text = _("Download now"),
-                        ok_callback = downloadNow,
-                        cancel_text = _("Remove from queue"),
-                        cancel_callback = removeItem,
-                    }))
-                end
-            end,
-        }
+        local target = {}
+        for k, v in pairs(entry) do target[k] = v end
+        local bid = Status.num(target.book_id)
+        if not target.download_href and bid then
+            target.download_href = Client.buildUrl(config, string.format("/api/books/%d/download/epub", math.floor(bid)))
+        end
+        local action_dlg
+        local function closeAction()
+            if action_dlg then
+                self:dismissWidget(action_dlg)
+                action_dlg = nil
+            end
+        end
+        local function downloadNow()
+            closeAction()
+            self:downloadEntry(target)
+        end
+        local function openDetails()
+            closeAction()
+            self:openBookDetails(target)
+        end
+        local function removeItem()
+            closeAction()
+            Queue.remove(G_reader_settings, entry)
+            notice(T(_("Removed “%1” from download queue."), row_title), 3)
+            self:showDownloadQueue{ page = page }
+        end
+        local ok_bd, ButtonDialog = pcall(require, "ui/widget/buttondialog")
+        if ok_bd and type(ButtonDialog) == "table" and type(ButtonDialog.new) == "function" then
+            action_dlg = squareWidget(ButtonDialog, {
+                title = row_title,
+                buttons = {
+                    {
+                        { text = _("Download now"), callback = downloadNow },
+                        { text = _("Book details"), callback = openDetails },
+                    },
+                    {
+                        { text = _("Remove from queue"), callback = removeItem },
+                        { text = _("Cancel"), callback = closeAction },
+                    },
+                },
+            })
+            UIManager:show(action_dlg)
+        else
+            local ConfirmBox = require("ui/widget/confirmbox")
+            UIManager:show(squareWidget(ConfirmBox, {
+                text = row_title,
+                ok_text = _("Download now"),
+                ok_callback = downloadNow,
+                cancel_text = _("Remove from queue"),
+                cancel_callback = removeItem,
+            }))
+        end
     end
 
-    queue_menu = squareWidget(Menu, {
-        title = T(_("Download queue (%1)"), tostring(#queued)),
-        item_table = items,
-        title_multilines = true,
-    })
-    UIManager:show(queue_menu)
+    local function dispatch(action)
+        if type(action) ~= "table" then return end
+        if action.kind == "download_all_queue" then
+            self:downloadQueuedBooks()
+        elseif action.kind == "retry_batch_failures" then
+            self:retryFailedBatchItems()
+        elseif action.kind == "browse_library" then
+            self:openLibrary{ mode = "books", page = 1 }
+        elseif action.kind == "clear_queue" then
+            local ConfirmBox = require("ui/widget/confirmbox")
+            UIManager:show(squareWidget(ConfirmBox, {
+                text = T(_("Clear %1 book(s) from the download queue?"), tostring(#queued)),
+                ok_text = _("Clear queue"),
+                ok_callback = function()
+                    Queue.clear(G_reader_settings)
+                    notice(_("Download queue cleared."), 3)
+                    self:showDownloadQueue{ page = 1 }
+                end,
+            }))
+        elseif action.kind == "queue_item_actions" then
+            showItemActions(action.entry)
+        elseif action.kind == "remove_queue_item" then
+            Queue.remove(G_reader_settings, action.entry)
+            self:showDownloadQueue{ page = page }
+        elseif action.kind == "page" then
+            self:showDownloadQueue{ page = action.page }
+        elseif action.kind == "page_jump" then
+            self:showPageJumpDialog(action.pager or model.pager, function(target)
+                self:showDownloadQueue{ page = target }
+            end)
+        end
+    end
+
+    self:showLevel({ kind = "queue", key = "queue", surface = "page" }, function()
+        self.library_state = nil
+        self.view_context = { kind = "queue", page = page }
+        self:showPage(model, plan, {
+            on_action = dispatch,
+            on_hold = function(hold_action)
+                if type(hold_action) == "table" and hold_action.kind == "remove_queue_item" then
+                    Queue.remove(G_reader_settings, hold_action.entry)
+                    notice(_("Removed from download queue."), 2)
+                    self:showDownloadQueue{ page = page }
+                end
+            end,
+        })
+    end)
     return #queued
 end
 
@@ -3326,20 +3546,20 @@ function LightHouse:downloadSeriesBooks(series_name, loaded_entries)
         ok_callback = function()
             self:beginBatch(#batch_items)
             self:runBatchDownloads(batch_items, self:batchOptions(nil), function(res)
-                -- A whole series landing is the case where the list most needs
-                -- redrawing: every row the reader is looking at just stopped
-                -- being a download and became a book on this device.
                 self:finishBatch(res.newly_downloaded)
                 if res.cancelled then
                     notice(T(_("Cancelled after downloading %1 of %2 volume(s) of “%3” (%4 still pending)."),
                         tostring(res.downloaded), tostring(res.total), target_series,
                         tostring(res.pending or 0)), 5)
                 elseif res.failed == 0 then
+                    self._last_batch_failures = nil
                     notice(T(_("Downloaded %1 volume(s) of “%2”."), tostring(res.downloaded), target_series), 4)
                 else
-                    notice(T(_("Downloaded %1 of %2 volume(s) (%3 failed)."),
-                        tostring(res.downloaded), tostring(res.total), tostring(res.failed))
-                        .. describeBatchFailures(res), 8)
+                    self:showBatchFailureReport(
+                        T(_("Downloaded %1 of %2 volume(s) (%3 failed)."),
+                            tostring(res.downloaded), tostring(res.total), tostring(res.failed)),
+                        res
+                    )
                 end
             end)
         end,
@@ -3376,96 +3596,106 @@ function LightHouse:saveDefaultSort(sort_key)
     end
 end
 
---- Opens the sort and filter picker for Books mode.
+--- Returns the reader's recent library searches (newest first, capped at 5).
+-- @treturn table array of query strings
+function LightHouse:recentSearches()
+    local raw = G_reader_settings:readSetting("lighthouse_recent_searches")
+    local list = {}
+    if type(raw) == "table" then
+        for idx = 1, #raw do
+            local q = Status.str(raw[idx])
+            if q ~= "" then list[#list + 1] = q end
+        end
+    end
+    return list
+end
+
+--- Saves a non-empty search query to recent searches (deduplicated, max 5).
+-- @string query
+function LightHouse:recordRecentSearch(query)
+    local clean = Status.str(query):gsub("^%s+", ""):gsub("%s+$", "")
+    if clean == "" then return end
+    local existing = self:recentSearches()
+    local next_list = { clean }
+    for idx = 1, #existing do
+        if existing[idx] ~= clean then
+            next_list[#next_list + 1] = existing[idx]
+            if #next_list >= 5 then break end
+        end
+    end
+    G_reader_settings:saveSetting("lighthouse_recent_searches", next_list)
+end
+
+--- Opens the unified native PageWidget Discover & Filter screen.
 function LightHouse:showSortFilterDialog()
     local state = self.library_state or {}
     local current_sort = VALID_SORTS[state.sort] and state.sort or self:defaultSort()
     local current_filter = Status.str(state.filter)
-    local dialog
+    local current_query = Status.str(state.query)
 
-    local function closePicker()
-        if dialog then
-            UIManager:close(dialog)
-            dialog = nil
+    local plan = Ui.synopsisPlan(screenWidth(), screenHeight(), screenScale())
+    plan.chip_h = math.max(math.floor((Ui.tokens.page_chip_h_units or 44) * (plan.scale or 1) + 0.5), 36)
+    plan.action_h = math.max(math.floor((Ui.tokens.page_action_h_units or 47) * (plan.scale or 1) + 0.5), 38)
+    local model = Views.discoverModel({
+        sort = current_sort,
+        filter = current_filter,
+        query = current_query,
+        recent_searches = self:recentSearches(),
+    }, { labels = self:pageLabels() })
+
+    local function popDiscoverAndOpen(opts)
+        local stack = self:navStack()
+        local top = Nav.top(stack)
+        if top and top.kind == "discover" then
+            Nav.up(stack)
         end
+        self:openLibrary(opts)
     end
 
-    local function applyChoice(next_sort, next_filter, persist_sort)
-        closePicker()
-        if persist_sort then self:saveDefaultSort(next_sort) end
-        self:openLibrary{
-            mode = "books",
-            page = 1,
-            sort = next_sort,
-            filter = next_filter,
-        }
-    end
-
-    local sort_options = {
-        { key = "added", label = _("Newest added") },
-        { key = "title", label = _("Title A–Z") },
-        { key = "author", label = _("Author") },
-        { key = "series", label = _("Series") },
-    }
-
-    local ok_bd, ButtonDialog = pcall(require, "ui/widget/buttondialog")
-    if ok_bd and type(ButtonDialog) == "table" and type(ButtonDialog.new) == "function" then
-        local rows = {}
-        local row1, row2 = {}, {}
-        for index = 1, #sort_options do
-            local opt = sort_options[index]
-            local prefix = current_sort == opt.key and (Ui.GLYPH.done .. " ") or ""
-            local btn = {
-                text = prefix .. opt.label,
-                callback = function() applyChoice(opt.key, current_filter, true) end,
+    local function dispatch(action)
+        if type(action) ~= "table" then return end
+        if action.kind == "apply_discover" then
+            if action.persist_sort and action.sort then
+                self:saveDefaultSort(action.sort)
+            end
+            popDiscoverAndOpen{
+                mode = "books",
+                page = 1,
+                sort = action.sort or current_sort,
+                filter = action.filter ~= nil and action.filter or current_filter,
+                query = action.query ~= nil and action.query or current_query,
+                title = action.title ~= nil and action.title or (action.query == "" and "" or nil),
+                series_name = action.query == "" and "" or nil,
             }
-            if index <= 2 then row1[#row1 + 1] = btn else row2[#row2 + 1] = btn end
+        elseif action.kind == "open_keyboard_search" or action.kind == "search" then
+            self:showSearchDialog()
+        elseif action.kind == "clear_query" then
+            popDiscoverAndOpen{
+                mode = "books",
+                page = 1,
+                query = "",
+                title = "",
+                series_name = "",
+                filter = "",
+            }
+        elseif action.kind == "run_recent_search" and Status.str(action.query) ~= "" then
+            self:recordRecentSearch(action.query)
+            popDiscoverAndOpen{
+                mode = "books",
+                page = 1,
+                query = action.query,
+                title = action.query,
+                series_name = "",
+                filter = "",
+            }
         end
-        rows[#rows + 1] = row1
-        rows[#rows + 1] = row2
-
-        local unread_active = current_filter == "unread"
-        local next_filter = unread_active and "" or "unread"
-        local filter_label = (unread_active and (Ui.GLYPH.done .. " ") or "") .. _("Unread only")
-        rows[#rows + 1] = {
-            {
-                text = filter_label,
-                callback = function() applyChoice(current_sort, next_filter, false) end,
-            },
-            {
-                text = _("Cancel"),
-                callback = function() closePicker() end,
-            },
-        }
-        dialog = squareWidget(ButtonDialog, {
-            title = _("Sort & Filter"),
-            buttons = rows,
-        })
-        UIManager:show(dialog)
-        return
     end
 
-    local items = {}
-    for index = 1, #sort_options do
-        local opt = sort_options[index]
-        local prefix = current_sort == opt.key and (Ui.GLYPH.done .. " ") or ""
-        items[#items + 1] = {
-            text = prefix .. opt.label,
-            bold = current_sort == opt.key,
-            callback = function() applyChoice(opt.key, current_filter, true) end,
-        }
-    end
-    local unread_active = current_filter == "unread"
-    local next_filter = unread_active and "" or "unread"
-    items[#items + 1] = {
-        text = (unread_active and (Ui.GLYPH.done .. " ") or "") .. _("Unread only"),
-        callback = function() applyChoice(current_sort, next_filter, false) end,
-    }
-    dialog = squareWidget(Menu, {
-        title = _("Sort & Filter"),
-        item_table = items,
-    })
-    UIManager:show(dialog)
+    self:showLevel({ kind = "discover", key = "discover", surface = "page" }, function()
+        self.library_state = nil
+        self.view_context = { kind = "discover" }
+        self:showPage(model, plan, { on_action = dispatch })
+    end)
 end
 
 --- Opens a numeric page jump dialog for any paged screen.
@@ -3511,7 +3741,7 @@ function LightHouse:showPageJumpDialog(pager, on_jump)
     dialog:onShowKeyboard()
 end
 
---- Opens an A–Z jump picker over an already-loaded Author or Series list.
+--- Opens a native script-aware A–Z & Myanmar jump picker over an Author or Series list.
 -- @tparam table groups sorted grouping rows
 -- @number page_size rows per page
 function LightHouse:showLetterJumpDialog(groups, page_size)
@@ -3522,8 +3752,7 @@ function LightHouse:showLetterJumpDialog(groups, page_size)
     for index = 1, #groups do
         local name = Status.str(groups[index] and groups[index].name)
         if name ~= "" then
-            local lead = name:match("^%s*([A-Za-z])")
-            local key = lead and lead:upper() or "#"
+            local key = Ui.jumpBucket(name)
             if not seen[key] then
                 seen[key] = true
                 buckets[#buckets + 1] = {
@@ -3535,61 +3764,23 @@ function LightHouse:showLetterJumpDialog(groups, page_size)
     end
     if #buckets == 0 then return end
 
-    local dialog
-    local function closePicker()
-        if dialog then
-            UIManager:close(dialog)
-            dialog = nil
-        end
-    end
-
-    local ok_bd, ButtonDialog = pcall(require, "ui/widget/buttondialog")
-    if ok_bd and type(ButtonDialog) == "table" and type(ButtonDialog.new) == "function" then
-        local rows = {}
-        local current_row = {}
-        for bucket_index = 1, #buckets do
-            local bucket = buckets[bucket_index]
-            current_row[#current_row + 1] = {
-                text = bucket.label,
-                callback = function()
-                    closePicker()
-                    self:openLibrary{ page = bucket.page }
-                end,
-            }
-            if #current_row >= 6 then
-                rows[#rows + 1] = current_row
-                current_row = {}
+    local plan = Ui.synopsisPlan(screenWidth(), screenHeight(), screenScale())
+    plan.chip_h = math.max(math.floor((Ui.tokens.page_chip_h_units or 44) * (plan.scale or 1) + 0.5), 36)
+    local model = Views.letterJumpModel(buckets, { labels = self:pageLabels() })
+    local function dispatch(action)
+        if type(action) == "table" and action.kind == "jump_to_page" and action.page then
+            local stack = self:navStack()
+            local top = Nav.top(stack)
+            if top and top.kind == "letter_jump" then
+                Nav.up(stack)
             end
+            self:openLibrary{ page = action.page }
         end
-        if #current_row > 0 then rows[#rows + 1] = current_row end
-        rows[#rows + 1] = {
-            { text = _("Cancel"), callback = function() closePicker() end },
-        }
-        dialog = squareWidget(ButtonDialog, {
-            title = _("Jump to letter"),
-            buttons = rows,
-        })
-        UIManager:show(dialog)
-        return
     end
-
-    local items = {}
-    for bucket_index = 1, #buckets do
-        local bucket = buckets[bucket_index]
-        items[#items + 1] = {
-            text = bucket.label,
-            mandatory = T(_("Page %1"), bucket.page),
-            callback = function()
-                closePicker()
-                self:openLibrary{ page = bucket.page }
-            end,
-        }
-    end
-    dialog = squareWidget(Menu, {
-        title = _("Jump to letter"),
-        item_table = items,
-    })
-    UIManager:show(dialog)
+    self:showLevel({ kind = "letter_jump", key = "letter_jump", surface = "page" }, function()
+        self.view_context = { kind = "letter_jump" }
+        self:showPage(model, plan, { on_action = dispatch })
+    end)
 end
 
 --- Layout of the library page, cached per screen SIZE, covers toggle and switch visibility.
@@ -3940,13 +4131,43 @@ function LightHouse:openLibrary(options)
         }
         return
     end
-    if not NetworkMgr:isOnline() then
-        NetworkMgr:willRerunWhenOnline(function()
-            self:openLibrary{
-                mode = mode, page = page, query = query, title = title,
-                sort = sort, filter = filter, refresh = options.refresh,
-            }
+    if not NetworkMgr:isOnline() and not (mode == "books" and filter == "on_device") then
+        if self._in_offline_rerun then return end
+        self._in_offline_rerun = true
+        show_problem{
+            title = _("Library"),
+            headline = errorHeadline("offline"),
+            detail = describeError("offline"),
+            actions = {
+                retryAction(_("Try again"), function()
+                    self:openLibrary{
+                        mode = mode, page = page, query = query, title = title,
+                        sort = sort, filter = filter, refresh = options.refresh,
+                    }
+                end),
+                {
+                    text = _("On device"),
+                    callback = function() self:openLibrary{ mode = "books", page = 1, filter = "on_device" } end,
+                },
+                {
+                    text = _("Currently reading"),
+                    callback = function() self:showReading{ page = 1 } end,
+                },
+                {
+                    text = _("Highlights"),
+                    callback = function() self:showHighlights{ page = 1 } end,
+                },
+            },
+        }
+        pcall(function()
+            NetworkMgr:willRerunWhenOnline(function()
+                self:openLibrary{
+                    mode = mode, page = page, query = query, title = title,
+                    sort = sort, filter = filter, refresh = options.refresh,
+                }
+            end)
         end)
+        self._in_offline_rerun = nil
         return
     end
 
@@ -3964,7 +4185,60 @@ function LightHouse:openLibrary(options)
         totals = {},
     }
 
-    if mode == "books" then
+    if mode == "books" and filter == "on_device" then
+        local records = self:localRecords(options.refresh == true) or {}
+        local local_entries = {}
+        local q_lower = query:lower()
+        for idx = 1, #records do
+            local rec = records[idx]
+            local bp = type(rec) == "table" and Status.str(rec.book_path) or ""
+            if bp ~= "" and Sidecar.bookExists(bp) then
+                local bid = Status.num(rec.book_id) or Status.num(rec.cal_id)
+                local entry = {
+                    book_id = bid,
+                    title = Status.str(rec.title, Sidecar.fileName(bp)),
+                    authors = Status.str(rec.authors),
+                    series = Status.str(rec.series),
+                    series_index = Status.num(rec.series_index),
+                    local_path = bp,
+                    local_record = rec,
+                    on_device = true,
+                    status = Status.num(rec.percentage)
+                        and { percentage = Status.num(rec.percentage), device = Status.str(rec.device, "Kindle") }
+                        or nil,
+                }
+                if q_lower == ""
+                    or entry.title:lower():find(q_lower, 1, true)
+                    or entry.authors:lower():find(q_lower, 1, true) then
+                    local_entries[#local_entries + 1] = entry
+                end
+            end
+        end
+        table.sort(local_entries, function(a, b)
+            return Status.str(a.title):lower() < Status.str(b.title):lower()
+        end)
+        if #local_entries == 0 then
+            self.library_state = nil
+            show_problem{
+                title = _("On device"),
+                headline = _("No downloaded EPUBs found on this device"),
+                detail = _("Download a book from the library, or check your download folder in Overflow → Diagnostics."),
+                actions = {
+                    retryAction(_("Browse all books"), function()
+                        self:openLibrary{ mode = "books", page = 1, query = "", title = "", filter = "" }
+                    end),
+                },
+            }
+            return
+        end
+        local start_i = (page - 1) * page_size + 1
+        local end_i = math.min(page * page_size, #local_entries)
+        local slice = {}
+        for idx = start_i, end_i do slice[#slice + 1] = local_entries[idx] end
+        context.entries = slice
+        context.has_next = end_i < #local_entries
+        context.totals = { books = #local_entries }
+    elseif mode == "books" then
         local opds_params = {
             search = query,
             start = (page - 1) * page_size,
@@ -4139,20 +4413,23 @@ function LightHouse:openLibrary(options)
 
     -- A volume the reader put in the queue says so on its own row, so the row
     -- answers "did I already ask for this?" without opening the queue dialog.
+    local queued_cnt = Queue.count(G_reader_settings)
     context.queued_keys = self:queuedKeySet()
+    context.queue_count = queued_cnt
     local model = Views.libraryModel(mode, context, { labels = self:pageLabels() })
     -- A running batch draws its own planned band. Reserved in the plan, not
     -- painted over a row, so the list shrinks by exactly the band it gained.
     model.progress = self:batchProgressModel()
     if mode == "books" and type(model.footer) == "table" then
         local missing_cnt = self._missing_active_count or 0
-        local queued_cnt = Queue.count(G_reader_settings)
         if missing_cnt > 0 and queued_cnt > 0 then
             model.footer.right = T(_("%1 missing · %2 queued"), tostring(missing_cnt), tostring(queued_cnt))
+            model.footer.summary_action = { kind = "open_queue" }
         elseif missing_cnt > 0 then
             model.footer.right = T(_("%1 missing active"), tostring(missing_cnt))
         elseif queued_cnt > 0 then
             model.footer.right = T(_("%1 queued"), tostring(queued_cnt))
+            model.footer.summary_action = { kind = "open_queue" }
         end
     end
 
@@ -4160,6 +4437,8 @@ function LightHouse:openLibrary(options)
         if type(action) ~= "table" then return end
         if action.kind == "search" then
             self:showSearchDialog()
+        elseif action.kind == "open_queue" then
+            self:showDownloadQueue()
         elseif action.kind == "page" then
             self:openLibrary{ page = action.page }
         elseif action.kind == "page_jump" then
@@ -4248,9 +4527,11 @@ function LightHouse:openLibrary(options)
     if shelf_notice then notice(shelf_notice, 4) end
 end
 
---- Shows the synopsis/description of one book.
+--- Shows the synopsis/description of one book on a native paged reader card.
 -- @tparam table entry OPDS entry
-function LightHouse:showSynopsis(entry)
+-- @tparam table[opt] options { page = number }
+function LightHouse:showSynopsis(entry, options)
+    options = options or {}
     local raw = Status.str(entry and entry.summary)
     if raw == "" then
         raw = Status.str(entry and entry.content)
@@ -4260,25 +4541,47 @@ function LightHouse:showSynopsis(entry)
         notice(_("No synopsis available for this book."))
         return
     end
-    local title = Status.str(entry and entry.title)
-    if title == "" then
-        title = _("Untitled")
-    else
-        title = Ui.rowTitle(title)
+    local plan = Ui.synopsisPlan(screenWidth(), screenHeight(), screenScale())
+    local page_num = math.max(math.floor(tonumber(options.page) or 1), 1)
+    local model = Views.synopsisModel(entry, {
+        page = page_num,
+        chars = plan.chars,
+        lines_per_page = plan.lines,
+        labels = self:pageLabels(),
+    })
+    local level_key = Status.str(entry and entry.book_id) ~= ""
+        and ("id:" .. tostring(entry.book_id))
+        or Status.str(entry and entry.title)
+    local function dispatch(action)
+        if type(action) ~= "table" then return end
+        if action.kind == "page" then
+            self:showSynopsis(entry, { page = action.page })
+        elseif action.kind == "page_jump" then
+            self:showPageJumpDialog(action.pager or model.pager, function(target)
+                self:showSynopsis(entry, { page = target })
+            end)
+        elseif action.kind == "search" then
+            self:showSearchDialog()
+        end
     end
-    UIManager:show(squareWidget(TextViewer, {
-        title = title,
-        text = text,
-        justified = true,
-    }))
+    self:showLevel({
+        kind = "synopsis",
+        key = level_key,
+        surface = "page",
+        restore = function() self:showSynopsis(entry, { page = page_num }) end,
+    }, function()
+        self.view_context = { kind = "synopsis", entry = entry }
+        self:showPage(model, plan, { on_action = dispatch })
+    end)
 end
 
---- Opens the search dialog.
+--- Opens the search dialog, pre-filled with the active query when present.
 function LightHouse:showSearchDialog()
+    local current_query = Status.str(self.library_state and self.library_state.query)
     local dialog
     dialog = squareWidget(InputDialog, {
         title = _("Search the LightHouse library"),
-        input = "",
+        input = current_query,
         input_hint = _("Title, author or series"),
         buttons = {
             {
@@ -4300,6 +4603,7 @@ function LightHouse:showSearchDialog()
                         if query == "" then
                             self:openLibrary{ mode = "books", page = 1, query = "", title = "", series_name = "" }
                         else
+                            self:recordRecentSearch(query)
                             self:openLibrary{ mode = "books", page = 1, query = query, title = query, series_name = "" }
                         end
                     end,
@@ -5075,6 +5379,15 @@ function LightHouse:startDownload(entry, filepath)
     -- volume, so it is written from the id the entry carries, never the name.
     Ownership.record(G_reader_settings, entry, filepath)
 
+    -- Refresh the open Book Detail card underneath so `Download` flips to
+    -- `Open book` and `On device` is reflected immediately.
+    local top = Nav.top(self:navStack())
+    if type(top) == "table" and top.kind == "book" then
+        entry.on_device = true
+        entry.local_path = filepath
+        pcall(function() self:openBookDetails(entry) end)
+    end
+
     UIManager:show(squareWidget(require("ui/widget/confirmbox"), {
         text = T(_("Saved to:\n%1"), filepath),
         cancel_text = _("Close"),
@@ -5407,11 +5720,14 @@ function LightHouse:syncMissingActiveBooks()
                     notice(T(_("Cancelled after downloading %1 of %2 active book(s)."),
                         tostring(res.downloaded), tostring(res.total)), 5)
                 elseif res.failed == 0 then
+                    self._last_batch_failures = nil
                     notice(T(_("Downloaded %1 active book(s)."), tostring(res.downloaded)), 4)
                 else
-                    notice(T(_("Downloaded %1 of %2 active book(s) (%3 failed)."),
-                        tostring(res.downloaded), tostring(res.total), tostring(res.failed))
-                        .. describeBatchFailures(res), 8)
+                    self:showBatchFailureReport(
+                        T(_("Downloaded %1 of %2 active book(s) (%3 failed)."),
+                            tostring(res.downloaded), tostring(res.total), tostring(res.failed)),
+                        res
+                    )
                 end
                 self:showReading{ page = 1, refresh = true }
             end)

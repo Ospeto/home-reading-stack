@@ -141,6 +141,33 @@ Views.LABELS = {
     batch_done = "Downloaded %1 of %2",
     batch_stopped = "Stopped after %1 of %2",
     overflow_empty = "No actions for this screen",
+    queue_title = "Download queue",
+    queue_title_count = "Download queue (%s)",
+    queue_empty = "Your download queue is empty",
+    queue_empty_detail = "Long-press any book or tap Add to queue on a book card to save it for later.",
+    download_all = "Download all (%s)",
+    clear_queue = "Clear queue",
+    retry_failed = "Retry failed (%s)",
+    last_batch_failures = "LAST BATCH FAILURES",
+    retry_short = "Retry",
+    browse_library = "Browse library",
+    discover_title = "Discover & Filter",
+    quick_filters = "QUICK FILTERS",
+    sort_order = "SORT ORDER",
+    recent_searches = "RECENT SEARCHES",
+    type_search = "Search by title, author…",
+    type_search_short = "Keyboard",
+    filter_all = "All books",
+    filter_on_device = "On device",
+    filter_burmese = "Burmese",
+    jump_title = "Jump to letter / script",
+    latin_letters = "LATIN A–Z",
+    myanmar_letters = "MYANMAR က–အ",
+    full_synopsis_title = "Synopsis",
+    add_to_queue = "Add to queue",
+    remove_from_queue = "Remove from queue",
+    back_label = "Back",
+    menu_summary = "Commands",
 }
 
 --- Merges caller-supplied labels over the built-in English ones.
@@ -731,6 +758,8 @@ function Views.libraryModel(mode, context, options)
             or nil
         if filter_key == "unread" then
             subline.left = Ui.join({ count_text, text.filter_unread })
+        elseif filter_key == "on_device" then
+            subline.left = Ui.join({ count_text, text.filter_on_device })
         elseif count_text then
             subline.left = count_text
         elseif query ~= "" then
@@ -743,8 +772,10 @@ function Views.libraryModel(mode, context, options)
             }
         end
         local active_sort = sortLabel(sort_key, text)
-        local right_label = filter_key == "unread"
-            and Ui.join({ active_sort, text.filter_unread })
+        local filter_badge = filter_key == "unread" and text.filter_unread
+            or (filter_key == "on_device" and text.filter_on_device or nil)
+        local right_label = filter_badge
+            and Ui.join({ active_sort, filter_badge })
             or active_sort
         subline.right = right_label .. " " .. Ui.GLYPH.dropdown
         subline.right_action = { kind = "sort_filter" }
@@ -785,6 +816,13 @@ function Views.libraryModel(mode, context, options)
     }
 
     local header_actions = { search = true, search_label = text.search_short }
+    local queue_count = Status.num(context.queue_count)
+    if queue_count and queue_count > 0 then
+        header_actions.queue = {
+            label = "Q:" .. tostring(math.floor(queue_count)),
+            action = { kind = "open_queue" },
+        }
+    end
     local series_name = Status.str(context.series_name)
     if mode == "books" and series_name ~= "" then
         header_actions.search = false
@@ -856,11 +894,12 @@ function Views.overflowModel(context, options)
     context = type(context) == "table" and context or {}
     local groups = type(context.groups) == "table" and context.groups or {}
 
-    local blocks = {}
+    local flat = {}
     for group_index = 1, #groups do
         local group = groups[group_index]
         if type(group) == "table" then
-            local rows = {}
+            local heading_left = Status.str(group.heading)
+            local heading_right = Status.str(group.note)
             local group_rows = type(group.rows) == "table" and group.rows or {}
             for row_index = 1, #group_rows do
                 local row = group_rows[row_index]
@@ -868,27 +907,53 @@ function Views.overflowModel(context, options)
                     local title = Status.str(row.title)
                     if title ~= "" then
                         local secondary = Status.str(row.secondary)
-                        rows[#rows + 1] = {
-                            kind = "plain",
-                            title = title,
-                            secondary = secondary ~= "" and secondary or nil,
-                            value = Status.str(row.value),
-                            value_sub = Status.str(row.value_sub),
-                            bold = row.bold ~= false,
-                            action = type(row.action) == "table" and row.action or nil,
+                        flat[#flat + 1] = {
+                            heading_left = heading_left,
+                            heading_right = heading_right,
+                            row = {
+                                kind = "plain",
+                                title = title,
+                                secondary = secondary ~= "" and secondary or nil,
+                                value = Status.str(row.value),
+                                value_sub = Status.str(row.value_sub),
+                                bold = row.bold ~= false,
+                                action = type(row.action) == "table" and row.action or nil,
+                            },
                         }
                     end
                 end
             end
-            if #rows > 0 then
-                blocks[#blocks + 1] = {
-                    kind = "section",
-                    heading = { left = Status.str(group.heading), right = Status.str(group.note) },
-                    row_kind = "plain",
-                    rows = rows,
-                }
-            end
         end
+    end
+
+    local page_size = tonumber(options.page_size)
+    local page = math.max(math.floor(tonumber(options.page) or 1), 1)
+    local pages = 1
+    local first, last = 1, #flat
+    if page_size and page_size >= 1 and #flat > 0 then
+        page_size = math.floor(page_size)
+        pages = math.max(math.ceil(#flat / page_size), 1)
+        if page > pages then page = pages end
+        first = (page - 1) * page_size + 1
+        last = math.min(page * page_size, #flat)
+    end
+
+    local blocks = {}
+    local current_heading = nil
+    local current_block = nil
+    for idx = first, last do
+        local item = flat[idx]
+        if item.heading_left ~= current_heading or current_block == nil then
+            current_heading = item.heading_left
+            current_block = {
+                kind = "section",
+                heading = { left = item.heading_left, right = item.heading_right },
+                row_kind = "plain",
+                rows = {},
+            }
+            blocks[#blocks + 1] = current_block
+        end
+        current_block.rows[#current_block.rows + 1] = item.row
     end
     -- Nothing to offer is worth saying: a blank page under the ⋮ would read as
     -- a screen that failed to load.
@@ -899,16 +964,24 @@ function Views.overflowModel(context, options)
     local title = Status.str(context.title)
     if title == "" then title = text.library end
 
+    local footer, pager
+    if pages > 1 then
+        footer, pager = pagerFooter(page, pages, text.menu_summary, text)
+    else
+        footer = {
+            left = Status.str(options.footer_left),
+            right = Status.str(options.footer_right),
+        }
+    end
+
     return {
         title = title,
         header_actions = {},
         switch = nil,
         subline = nil,
         blocks = blocks,
-        footer = {
-            left = Status.str(options.footer_left),
-            right = Status.str(options.footer_right),
-        },
+        footer = footer,
+        pager = pager,
     }
 end
 
@@ -990,6 +1063,10 @@ function Views.bookDetailModel(entry, options)
             action = { kind = "download", entry = entry },
             primary = true,
         }
+        buttons[#buttons + 1] = {
+            label = options.queued == true and text.remove_from_queue or text.add_to_queue,
+            action = { kind = "toggle_queue", entry = entry },
+        }
     elseif Status.str(entry.book_path) ~= "" then
         buttons[#buttons + 1] = {
             label = text.book_missing,
@@ -1064,9 +1141,18 @@ function Views.bookDetailModel(entry, options)
     local footer_left = published ~= "" and published:sub(1, 10) or author_label
     local footer_right = on_device and (Ui.GLYPH.local_dot .. " " .. text.on_device) or text.library
 
+    local header_actions = {}
+    local queue_count = Status.num(options.queue_count)
+    if queue_count and queue_count > 0 then
+        header_actions.queue = {
+            label = "Q:" .. tostring(math.floor(queue_count)),
+            action = { kind = "open_queue" },
+        }
+    end
+
     return {
         title = title,
-        header_actions = {},
+        header_actions = header_actions,
         switch = nil,
         subline = nil,
         blocks = { hero_block, action_block, body_block },
@@ -1390,6 +1476,397 @@ function Views.storageModel(storage_info, finished_books, options)
         switch = nil,
         subline = { left = left_label, right = right_label },
         blocks = { { kind = "list", rows = rows } },
+        footer = footer,
+        pager = pager,
+    }
+end
+
+--- Builds the native PageWidget Download Queue & Persistent Batch Failures screen.
+-- @tparam table queued array of queued items from `Queue.list`
+-- @tparam[opt] table failures array of failed items `{ label, code, book_id, url, filepath, key }`
+-- @tparam[opt] table options { labels, page, page_size, body_chars }
+-- @treturn table page model
+function Views.queueModel(queued, failures, options)
+    options = options or {}
+    local text = Views.labels(options.labels)
+    queued = type(queued) == "table" and queued or {}
+    failures = type(failures) == "table" and failures or {}
+
+    local title = #queued > 0
+        and string.format(text.queue_title_count, Ui.formatThousands(#queued) or tostring(#queued))
+        or text.queue_title
+
+    if #queued == 0 and #failures == 0 then
+        local body_chars = math.max(math.floor(tonumber(options.body_chars) or 42), 20)
+        local wrapped = Ui.wrapLines(text.queue_empty_detail, body_chars, 5)
+        return {
+            title = title,
+            header_actions = {},
+            switch = nil,
+            subline = { left = text.queue_empty },
+            blocks = {
+                {
+                    kind = "text_body",
+                    heading = { left = text.queue_empty },
+                    lines = wrapped.lines,
+                },
+                {
+                    kind = "action_bar",
+                    buttons = {
+                        { label = text.browse_library, primary = true, action = { kind = "browse_library" } },
+                    },
+                },
+            },
+            footer = { left = text.back_label, right = text.queue_title },
+        }
+    end
+
+    local buttons = {}
+    if #queued > 0 then
+        buttons[#buttons + 1] = {
+            label = string.format(text.download_all, Ui.formatThousands(#queued) or tostring(#queued)),
+            primary = true,
+            action = { kind = "download_all_queue" },
+        }
+    end
+    if #failures > 0 then
+        buttons[#buttons + 1] = {
+            label = string.format(text.retry_failed, Ui.formatThousands(#failures) or tostring(#failures)),
+            primary = #queued == 0,
+            action = { kind = "retry_batch_failures" },
+        }
+    end
+
+    local page_size = math.max(math.floor(tonumber(options.page_size) or 6), 1)
+    local pages = math.max(math.ceil(#queued / page_size), 1)
+    local page = math.max(math.min(math.floor(tonumber(options.page) or 1), pages), 1)
+
+    local blocks = {}
+    if #buttons > 0 then
+        blocks[#blocks + 1] = { kind = "action_bar", buttons = buttons }
+    end
+
+    local rows = {}
+    if #queued > 0 then
+        local first = (page - 1) * page_size + 1
+        local last = math.min(page * page_size, #queued)
+        for idx = first, last do
+            local entry = queued[idx]
+            if type(entry) == "table" then
+                local row_title = Ui.rowTitle(entry.title)
+                if row_title == "" then row_title = text.untitled end
+                local secondary = Ui.secondaryLine{
+                    authors = Status.str(entry.authors),
+                    series = Status.str(entry.series),
+                    series_index = Status.num(entry.series_index)
+                        and string.format("%02d", math.floor(Status.num(entry.series_index) + 0.5))
+                        or nil,
+                    fallback = text.unknown_author,
+                }
+                rows[#rows + 1] = {
+                    kind = "plain",
+                    title = row_title,
+                    secondary = secondary,
+                    value = text.in_queue,
+                    value_sub = text.remove_short .. " " .. Ui.GLYPH.chevron,
+                    action = { kind = "queue_item_actions", entry = entry },
+                    hold_action = { kind = "remove_queue_item", entry = entry },
+                }
+            end
+        end
+    end
+    if #rows > 0 then
+        blocks[#blocks + 1] = { kind = "list", rows = rows }
+    end
+
+    if #failures > 0 and page == 1 then
+        local fail_rows = {}
+        local cap = math.min(#failures, 3)
+        for idx = 1, cap do
+            local item = failures[idx]
+            local label = Ui.rowTitle(item and item.label)
+            if label == "" then label = text.untitled end
+            local code = Status.str(item and item.code)
+            fail_rows[#fail_rows + 1] = {
+                kind = "plain",
+                title = label,
+                secondary = code ~= "" and code or nil,
+                value = text.retry_short,
+                action = { kind = "retry_batch_failures" },
+            }
+        end
+        blocks[#blocks + 1] = {
+            kind = "section",
+            heading = {
+                left = text.last_batch_failures,
+                right = string.format("%d", #failures),
+            },
+            rows = fail_rows,
+        }
+    end
+
+    local sub_left = #queued > 0
+        and string.format(text.books_count, Ui.formatThousands(#queued) or tostring(#queued))
+        or text.queue_empty
+    local subline = {
+        left = sub_left,
+        right = #queued > 0 and text.clear_queue or nil,
+        right_action = #queued > 0 and { kind = "clear_queue" } or nil,
+    }
+    local footer, pager = pagerFooter(page, pages, text.queue_title, text)
+
+    return {
+        title = title,
+        header_actions = {},
+        switch = nil,
+        subline = subline,
+        blocks = blocks,
+        footer = footer,
+        pager = pager,
+    }
+end
+
+--- Builds the native PageWidget Discover & Filter page.
+-- Combines quick filter chips, persisted sort chips, keyboard search trigger,
+-- and 1-tap recent search rows without modal clutter.
+-- @tparam table context { sort, filter, query, recent_searches }
+-- @tparam[opt] table options { labels }
+-- @treturn table page model
+function Views.discoverModel(context, options)
+    options = options or {}
+    local text = Views.labels(options.labels)
+    context = type(context) == "table" and context or {}
+    local current_sort = Status.str(context.sort, "title")
+    local current_filter = Status.str(context.filter)
+    local current_query = Status.str(context.query)
+    local recents = type(context.recent_searches) == "table" and context.recent_searches or {}
+
+    local filter_chips = {
+        {
+            label = text.filter_all,
+            active = current_filter == "" and current_query == "",
+            action = { kind = "apply_discover", sort = current_sort, filter = "", query = "" },
+        },
+        {
+            label = text.filter_unread,
+            active = current_filter == "unread",
+            action = { kind = "apply_discover", sort = current_sort, filter = current_filter == "unread" and "" or "unread" },
+        },
+        {
+            label = text.filter_on_device,
+            active = current_filter == "on_device",
+            action = { kind = "apply_discover", sort = current_sort, filter = current_filter == "on_device" and "" or "on_device" },
+        },
+        {
+            label = text.filter_burmese,
+            active = current_query == "Burmese Literature",
+            action = { kind = "apply_discover", sort = current_sort, filter = "", query = current_query == "Burmese Literature" and "" or "Burmese Literature", title = text.filter_burmese },
+        },
+    }
+
+    local sort_chips = {
+        { label = text.sort_newest, active = current_sort == "added", action = { kind = "apply_discover", sort = "added", filter = current_filter, persist_sort = true } },
+        { label = text.sort_title, active = current_sort == "title", action = { kind = "apply_discover", sort = "title", filter = current_filter, persist_sort = true } },
+        { label = text.sort_author, active = current_sort == "author", action = { kind = "apply_discover", sort = "author", filter = current_filter, persist_sort = true } },
+        { label = text.sort_series, active = current_sort == "series", action = { kind = "apply_discover", sort = "series", filter = current_filter, persist_sort = true } },
+    }
+
+    local search_btn_label = current_query ~= ""
+        and (text.search_short .. ": " .. Ui.ellipsize(current_query, 18))
+        or text.type_search
+    local blocks = {
+        { kind = "chip_grid", heading = { left = text.quick_filters }, cols = 4, chips = filter_chips },
+        { kind = "chip_grid", heading = { left = text.sort_order }, cols = 4, chips = sort_chips },
+        {
+            kind = "action_bar",
+            buttons = {
+                { label = search_btn_label, primary = true, action = { kind = "open_keyboard_search" } },
+                { label = text.clear_filter, action = { kind = "clear_query" } },
+            },
+        },
+    }
+
+    if #recents > 0 then
+        local recent_rows = {}
+        local cap = math.min(#recents, 3)
+        for idx = 1, cap do
+            local q = Status.str(recents[idx])
+            if q ~= "" then
+                recent_rows[#recent_rows + 1] = {
+                    kind = "plain",
+                    title = q,
+                    value = Ui.GLYPH.chevron,
+                    action = { kind = "run_recent_search", query = q },
+                }
+            end
+        end
+        if #recent_rows > 0 then
+            blocks[#blocks + 1] = {
+                kind = "section",
+                heading = { left = text.recent_searches },
+                rows = recent_rows,
+            }
+        end
+    end
+
+    return {
+        title = text.discover_title,
+        header_actions = { search = true, search_label = text.type_search_short },
+        switch = nil,
+        subline = nil,
+        blocks = blocks,
+        footer = { left = text.back_label, right = text.library },
+    }
+end
+
+--- Builds the native PageWidget Script-Aware Letter Jump screen (Latin A-Z + Myanmar).
+-- @tparam table buckets array of `{ label = string, page = number }`
+-- @tparam[opt] table options { labels }
+-- @treturn table page model
+function Views.letterJumpModel(buckets, options)
+    options = options or {}
+    local text = Views.labels(options.labels)
+    buckets = type(buckets) == "table" and buckets or {}
+
+    local latin, myanmar = {}, {}
+    for idx = 1, #buckets do
+        local b = buckets[idx]
+        if type(b) == "table" and Status.str(b.label) ~= "" then
+            local chip = {
+                label = b.label,
+                action = { kind = "jump_to_page", page = b.page },
+            }
+            local b1 = b.label:byte(1) or 0
+            if b1 == 0xE1 then
+                myanmar[#myanmar + 1] = chip
+            else
+                latin[#latin + 1] = chip
+            end
+        end
+    end
+
+    local blocks = {}
+    if #latin > 0 then
+        blocks[#blocks + 1] = {
+            kind = "chip_grid",
+            heading = { left = text.latin_letters },
+            cols = 6,
+            chips = latin,
+        }
+    end
+    if #myanmar > 0 then
+        blocks[#blocks + 1] = {
+            kind = "chip_grid",
+            heading = { left = text.myanmar_letters },
+            cols = 6,
+            chips = myanmar,
+        }
+    end
+
+    return {
+        title = text.jump_title,
+        header_actions = {},
+        switch = nil,
+        subline = nil,
+        blocks = blocks,
+        footer = { left = text.back_label, right = text.library },
+    }
+end
+
+--- Builds a unified PageWidget error or empty state card (replaces legacy `Menu`).
+-- @tparam table spec { title, headline, detail, actions = { { text, callback, bold } } }
+-- @tparam[opt] table options { labels, body_chars }
+-- @treturn table page model
+function Views.problemModel(spec, options)
+    options = options or {}
+    local text = Views.labels(options.labels)
+    spec = type(spec) == "table" and spec or {}
+
+    local headline = Status.str(spec.headline)
+    local detail = Status.str(spec.detail)
+    local body_chars = math.max(math.floor(tonumber(options.body_chars) or 44), 20)
+    local lines = detail ~= "" and Ui.wrapLines(detail, body_chars, 8).lines or {}
+
+    local buttons = {}
+    local actions = type(spec.actions) == "table" and spec.actions or {}
+    for idx = 1, math.min(#actions, 4) do
+        local act = actions[idx]
+        if type(act) == "table" and Status.str(act.text) ~= "" then
+            buttons[#buttons + 1] = {
+                label = Status.str(act.text),
+                primary = act.bold == true or idx == 1,
+                action = { kind = "problem_action", index = idx, callback = act.callback },
+            }
+        end
+    end
+
+    local blocks = {
+        {
+            kind = "text_body",
+            heading = { left = headline },
+            lines = lines,
+        },
+    }
+    if #buttons > 0 then
+        blocks[#blocks + 1] = { kind = "action_bar", buttons = buttons }
+    end
+
+    return {
+        title = Status.str(spec.title, text.library),
+        header_actions = {},
+        switch = nil,
+        subline = nil,
+        blocks = blocks,
+        footer = { left = text.back_label, right = text.library },
+    }
+end
+
+--- Builds a native paged Full Synopsis reader model (replaces stock `TextViewer`).
+-- @tparam table entry OPDS catalog entry
+-- @tparam[opt] table options { labels, page, body_lines, body_chars }
+-- @treturn table page model
+function Views.synopsisModel(entry, options)
+    options = options or {}
+    local text = Views.labels(options.labels)
+    entry = type(entry) == "table" and entry or {}
+
+    local title = Ui.rowTitle(entry.title)
+    if title == "" then title = text.untitled end
+    local raw = Status.str(entry.summary)
+    if raw == "" then raw = Status.str(entry.content) end
+    local clean = Ui.plainText(raw)
+    local body_chars = math.max(math.floor(tonumber(options.body_chars) or 44), 20)
+    local lines_per_page = math.max(math.floor(tonumber(options.body_lines) or 18), 4)
+    local wrapped = clean ~= "" and Ui.wrapLines(clean, body_chars, nil) or { lines = { text.no_synopsis } }
+    local all_lines = #wrapped.lines > 0 and wrapped.lines or { text.no_synopsis }
+
+    local pages = math.max(math.ceil(#all_lines / lines_per_page), 1)
+    local page = math.max(math.min(math.floor(tonumber(options.page) or 1), pages), 1)
+    local first = (page - 1) * lines_per_page + 1
+    local last = math.min(page * lines_per_page, #all_lines)
+    local page_lines = {}
+    for idx = first, last do
+        page_lines[#page_lines + 1] = all_lines[idx]
+    end
+
+    local authors = Status.str(entry.authors)
+    local series = Status.str(entry.series)
+    local sub_left = authors ~= "" and authors or text.unknown_author
+    local sub_right = series ~= "" and series or text.full_synopsis_title
+    local footer, pager = pagerFooter(page, pages, text.full_synopsis_title, text)
+
+    return {
+        title = title,
+        header_actions = {},
+        switch = nil,
+        subline = { left = sub_left, right = sub_right },
+        blocks = {
+            {
+                kind = "text_body",
+                heading = { left = text.synopsis, right = string.format(text.page_compact, page, pages) },
+                lines = page_lines,
+            },
+        },
         footer = footer,
         pager = pager,
     }
