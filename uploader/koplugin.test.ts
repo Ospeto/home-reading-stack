@@ -12042,14 +12042,14 @@ print("ota_progress_ok=" .. tostring(
 `);
 
 describe("plugin v1.15.0 ownership ledger, failing-volume reporting, and one bounded download retry", () => {
-  it("packages lighthouse_indexer, lighthouse_sync, lighthouse_queue, and lighthouse_ownership with version 1.17.0", () => {
-    expect(KOPLUGIN_VERSION).toBe("1.17.0");
+  it("packages lighthouse_indexer, lighthouse_sync, lighthouse_queue, and lighthouse_ownership with version 1.18.0", () => {
+    expect(KOPLUGIN_VERSION).toBe("1.18.0");
     const { settings, entryNames } = generateKoplugin({
       baseUrl: "http://192.168.31.15:8086",
       apiKey: "v114-test-key",
       generatedAt: "2026-11-24T12:45:00.000Z",
     });
-    expect(settings.pluginVersion).toBe("1.17.0");
+    expect(settings.pluginVersion).toBe("1.18.0");
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_indexer.lua`);
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_sync.lua`);
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_queue.lua`);
@@ -13641,5 +13641,392 @@ describe("plugin v1.17.0 Option B UI/UX upgrade", () => {
     expect(out.batch_pct_bar).toBe("true");
     expect(out.offline_headline).toContain("offline");
     expect(out.offline_on_device_title).toBe("Spice and Wolf, Vol. 1");
+  });
+});
+
+const ACTIVE_READING_HARNESS = KOREADER_STUB_PRELUDE + String.raw`
+local books_dir = assert(arg[2], "books dir required")
+local sdr_scan_calls = 0
+
+local epub_v1 = books_dir .. "/Spice and Wolf 01 - Spice and Wolf, Vol. 1 - Isuna Hasekura.epub"
+local epub_v2 = books_dir .. "/Spice and Wolf 02 - Spice and Wolf, Vol. 2 - Isuna Hasekura.epub"
+local epub_v11 = books_dir .. "/Spice and Wolf 11 - Spice and Wolf, Vol. 11 - Isuna Hasekura.epub"
+local epub_unnum = books_dir .. "/Standalone Series - Author B.epub"
+
+local fake_files = {
+  [epub_v1] = "EPUB",
+  [epub_v2] = "EPUB",
+  [epub_v11] = "EPUB",
+  [epub_unnum] = "EPUB",
+  [epub_v2 .. ".sdr/metadata.epub.lua"] = [[
+return {
+  ["doc_props"] = { ["title"] = "Spice and Wolf, Vol. 2", ["authors"] = "Isuna Hasekura", ["series"] = "Spice and Wolf", ["series_index"] = 2 },
+  ["percent_finished"] = 0.30,
+}
+]],
+  [epub_unnum .. ".sdr/metadata.epub.lua"] = [[
+return {
+  ["doc_props"] = { ["title"] = "Standalone Series", ["authors"] = "Author B", ["series"] = "Standalone Series" },
+  ["percent_finished"] = 0.22,
+}
+]],
+}
+local fake_mtimes = {
+  [epub_v2 .. ".sdr/metadata.epub.lua"] = 1794633700,
+  [epub_unnum .. ".sdr/metadata.epub.lua"] = 1794633600,
+}
+local fake_dirs = {
+  [books_dir] = {
+    "Spice and Wolf 01 - Spice and Wolf, Vol. 1 - Isuna Hasekura.epub",
+    "Spice and Wolf 02 - Spice and Wolf, Vol. 2 - Isuna Hasekura.epub",
+    "Spice and Wolf 02 - Spice and Wolf, Vol. 2 - Isuna Hasekura.epub.sdr",
+    "Spice and Wolf 11 - Spice and Wolf, Vol. 11 - Isuna Hasekura.epub",
+    "Standalone Series - Author B.epub",
+    "Standalone Series - Author B.epub.sdr",
+  },
+  [epub_v2 .. ".sdr"] = { "metadata.epub.lua" },
+  [epub_unnum .. ".sdr"] = { "metadata.epub.lua" },
+}
+
+package.preload["libs/libkoreader-lfs"] = function()
+  return {
+    attributes = function(target, field)
+      if fake_files[target] ~= nil then
+        if field == "modification" then return fake_mtimes[target] or 1794633700 end
+        return "file"
+      end
+      if fake_dirs[target] ~= nil then return "directory" end
+      return nil
+    end,
+    mkdir = function(dir_path) fake_dirs[dir_path] = fake_dirs[dir_path] or {}; return true end,
+    dir = function() return function() return nil end end,
+  }
+end
+
+local opds_books = [[<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:lighthouse="http://lighthouse.local/ns">
+  <title>LightHouse</title>
+  <opensearch:totalResults>3</opensearch:totalResults>
+  <entry>
+    <id>urn:calibre:book:501</id>
+    <title>Spice and Wolf, Vol. 1</title>
+    <author><name>Isuna Hasekura</name></author>
+    <lighthouse:series>Spice and Wolf</lighthouse:series>
+    <lighthouse:series_index>1</lighthouse:series_index>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/api/books/501/download/epub"/>
+  </entry>
+  <entry>
+    <id>urn:calibre:book:502</id>
+    <title>Spice and Wolf, Vol. 2</title>
+    <author><name>Isuna Hasekura</name></author>
+    <lighthouse:series>Spice and Wolf</lighthouse:series>
+    <lighthouse:series_index>2</lighthouse:series_index>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/api/books/502/download/epub"/>
+  </entry>
+  <entry>
+    <id>urn:calibre:book:511</id>
+    <title>Spice and Wolf, Vol. 11</title>
+    <author><name>Isuna Hasekura</name></author>
+    <lighthouse:series>Spice and Wolf</lighthouse:series>
+    <lighthouse:series_index>11</lighthouse:series_index>
+    <link rel="http://opds-spec.org/acquisition" type="application/epub+zip" href="/api/books/511/download/epub"/>
+  </entry>
+</feed>]]
+
+package.preload["json"] = function()
+  return {
+    decode = function(raw)
+      if type(raw) == "string" and raw:find('"by"', 1, true) then
+        return {
+          by = "series",
+          books = 10,
+          series = 3,
+          authors = 3,
+          groups = {
+            { name = "Spice and Wolf", author = "Isuna Hasekura", books = 17, read = 0, coverId = 501, activeBookId = 501, activeIndex = 1, activePercent = 0.15 },
+            { name = "Server Only Active", author = "Author S", books = 4, read = 0, coverId = 601, activeBookId = 602, activeIndex = 2, activePercent = 0.45 },
+            { name = "Standalone Series", author = "Author B", books = 3, read = 0, coverId = 701 },
+          },
+        }
+      end
+      if type(raw) == "string" and raw:find('"bookId": 501', 1, true) then
+        return {
+          { bookId = 501, document = "h501", percentage = 0.15, timestamp = 1794633700, title = "Spice and Wolf, Vol. 1", authors = "Isuna Hasekura", series = "Spice and Wolf", seriesIndex = 1, device = "Paperwhite", filename = "Spice and Wolf 01.epub" },
+          { bookId = 502, document = "h502", percentage = 0.12, timestamp = 1794633690, title = "Spice and Wolf, Vol. 2", authors = "Isuna Hasekura", series = "Spice and Wolf", seriesIndex = 2, device = "Paperwhite", filename = "Spice and Wolf 02.epub" },
+        }
+      end
+      return {}
+    end,
+  }
+end
+
+package.preload["ltn12"] = function()
+  return {
+    source = { string = function(s) local d = false; return function() if d then return nil end; d = true; return s end end },
+    sink = { table = function(t) return function(c) if c then t[#t + 1] = c end; return 1 end end },
+  }
+end
+package.preload["socket.http"] = function()
+  return {
+    TIMEOUT = 5,
+    request = function(opts)
+      local url = type(opts) == "table" and tostring(opts.url) or tostring(opts)
+      local body = "{}"
+      if url:find("/api/opds", 1, true) then
+        body = opds_books
+      elseif url:find("/api/kosync/active", 1, true) then
+        body = '[{"bookId": 501}]'
+      elseif url:find("/api/library/groups", 1, true) then
+        body = '{"by":"series"}'
+      end
+      if type(opts) == "table" and opts.sink then opts.sink(body) end
+      return 1, 200, {}
+    end,
+  }
+end
+
+local saved_settings = {
+  download_dir = books_dir,
+  lighthouse_owned_books = {
+    { id = "id:501", path = epub_v1 },
+    { id = "id:502", path = epub_v2 },
+    { id = "id:511", path = epub_v11 },
+  },
+}
+_G.G_reader_settings = {
+  readSetting = function(_, k) return saved_settings[k] end,
+  saveSetting = function(_, k, v) saved_settings[k] = v end,
+  nilOrTrue = function(_, k) return saved_settings[k] ~= false end,
+}
+
+require("ui/uimanager").scheduleIn = function(_, _, fn) fn() end
+require("ui/uimanager").nextTick = function(_, fn) fn() end
+
+local cur_w, cur_h, cur_scale = 600, 800, 1
+package.preload["device"] = function()
+  return {
+    screen = {
+      getWidth = function() return cur_w end,
+      getHeight = function() return cur_h end,
+      scaleBySize = function(_, s) return math.floor(s * cur_scale + 0.5) end,
+    },
+  }
+end
+package.preload["ui/font"] = function()
+  return {
+    getFace = function(_, name, size)
+      local units = tonumber(size) or 0
+      return { name = name, units = units, size = math.floor(units * cur_scale + 0.5) }
+    end,
+  }
+end
+
+local clipped_pills = {}
+local clipped_titles = {}
+package.preload["ui/widget/textwidget"] = function()
+  local tw = {}
+  function tw:new(opts)
+    opts = opts or {}
+    opts.__kind = "textwidget"
+    local text_str = tostring(opts.text or "")
+    local px = (opts.face and opts.face.size) or 16
+    local _, chars = text_str:gsub("[^\128-\191]", "")
+    local pixel_w = math.ceil(chars * px * 0.58)
+    if opts.max_width and pixel_w > opts.max_width then
+      local entry = text_str .. ":" .. tostring(pixel_w) .. ">" .. tostring(opts.max_width)
+      if opts.alignment == "right" then
+        clipped_pills[#clipped_pills + 1] = entry
+      elseif opts.bold == true and opts.face and opts.face.name == "cfont" then
+        clipped_titles[#clipped_titles + 1] = entry
+      end
+    end
+    function opts:getSize() return { w = pixel_w, h = px } end
+    function opts:getWidth() return pixel_w end
+    function opts:paintTo() end
+    function opts:free() end
+    return opts
+  end
+  return tw
+end
+
+local Sidecar = require("lighthouse_sidecar")
+Sidecar.io.open = function(p, mode)
+  local data = fake_files[p]
+  if not data then return nil end
+  local done = false
+  return { read = function() if done then return nil end; done = true; return data end, close = function() end }
+end
+Sidecar.io.loadfile = function(p)
+  local data = fake_files[p]
+  if not data then return nil end
+  return loadstring(data, p)
+end
+Sidecar.io.list = function(d) return fake_dirs[d] end
+Sidecar.io.attributes = function(p, field)
+  if fake_files[p] ~= nil then
+    if field == "modification" then return fake_mtimes[p] or 1794633700 end
+    return "file"
+  end
+  if fake_dirs[p] ~= nil then return "directory" end
+  return nil
+end
+
+local orig_scan = Sidecar.scan
+Sidecar.scan = function(opts)
+  sdr_scan_calls = sdr_scan_calls + 1
+  return orig_scan(opts)
+end
+
+local LightHouse = assert(loadfile(plugin_root .. "/main.lua"))()
+LightHouse.ui = { menu = { registerToMainMenu = function() end } }
+LightHouse:init()
+
+LightHouse:openLibrary{ mode = "books", page = 1 }
+local scan_after_first_open = sdr_scan_calls
+
+local live_page = 45
+local live_doc = {
+  file = epub_v2,
+  getPageCount = function() return 100 end,
+  getProps = function()
+    return { title = "Spice and Wolf, Vol. 2", authors = "Isuna Hasekura", series = "Spice and Wolf", series_index = 2 }
+  end,
+}
+LightHouse.ui.document = live_doc
+LightHouse.ui.getCurrentPage = function() return live_page end
+LightHouse:onReaderReady()
+
+LightHouse:openLibrary{ mode = "books", page = 1 }
+local rows_open_45 = LightHouse.last_page_model.blocks[1].rows
+print("books_45=" .. rows_open_45[1].value .. "|" .. rows_open_45[2].value .. "|" .. rows_open_45[3].value)
+
+live_page = 72
+LightHouse:openLibrary{
+  mode = "books",
+  page = 1,
+  query = "Spice and Wolf",
+  title = "Spice and Wolf",
+  series_name = "Spice and Wolf",
+  sort = "series",
+}
+local series_books_72 = LightHouse.last_page_model.blocks[1].rows
+print("tapped_series_72=" .. series_books_72[1].value .. "|" .. series_books_72[2].value .. "|" .. series_books_72[3].value)
+
+LightHouse:openLibrary{ mode = "series", page = 1 }
+local s_rows = LightHouse.last_page_model.blocks[1].rows
+local series_by_name = {}
+for row_idx = 1, #s_rows do
+  series_by_name[s_rows[row_idx].title] = s_rows[row_idx]
+end
+print("series_spice=" .. tostring(series_by_name["Spice and Wolf"].value) .. "//" .. tostring(series_by_name["Spice and Wolf"].value_sub))
+print("series_server=" .. tostring(series_by_name["Server Only Active"].value) .. "//" .. tostring(series_by_name["Server Only Active"].value_sub))
+print("series_local_unnum=" .. tostring(series_by_name["Standalone Series"].value) .. "//" .. tostring(series_by_name["Standalone Series"].value_sub))
+
+fake_files[epub_v2 .. ".sdr/metadata.epub.lua"] = [[
+return {
+  ["doc_props"] = { ["title"] = "Spice and Wolf, Vol. 2", ["authors"] = "Isuna Hasekura", ["series"] = "Spice and Wolf", ["series_index"] = 2 },
+  ["percent_finished"] = 0.80,
+}
+]]
+fake_mtimes[epub_v2 .. ".sdr/metadata.epub.lua"] = 1794633900
+LightHouse:onCloseDocument()
+LightHouse.ui.document = nil
+LightHouse.ui.getCurrentPage = nil
+
+LightHouse:openLibrary{ mode = "books", page = 1 }
+local rows_after_close = LightHouse.last_page_model.blocks[1].rows
+print("books_after_close=" .. rows_after_close[1].value .. "|" .. rows_after_close[2].value .. "|" .. rows_after_close[3].value)
+print("scan_count=" .. tostring(scan_after_first_open) .. "->" .. tostring(sdr_scan_calls))
+
+local Ui = require("lighthouse_ui")
+local Page = require("lighthouse_page")
+local Views = require("lighthouse_views")
+local dev_screen = require("device").screen
+for sc_idx, sc in ipairs({
+  { tag = "k5", w = 600, h = 800, scale = 1 },
+  { tag = "pw3", w = 1072, h = 1448, scale = 1.79 },
+  { tag = "pw5se", w = 1236, h = 1648, scale = 2.06 },
+}) do
+  cur_w, cur_h, cur_scale = sc.w, sc.h, sc.scale
+  dev_screen.scaleBySize = function(_, s) return math.floor(s * sc.scale + 0.5) end
+  clipped_pills = {}
+  clipped_titles = {}
+  local plan = Ui.listPlan(sc.w, sc.h, sc.scale, { with_switch = true, with_covers = true })
+  local model = Views.libraryModel("series", {
+    groups = {
+      { name = "Spice and Wolf", author = "Isuna Hasekura", books = 17, read = 0, coverId = 501, activeIndex = 2, activePercent = 0.72 },
+      { name = "Standalone Series", author = "Author B", books = 3, read = 0, coverId = 701, activePercent = 0.22 },
+      { name = "The Witcher", author = "Andrzej Sapkowski", books = 8, read = 0, coverId = 13 },
+    },
+    page = 1,
+    page_size = plan.rows,
+    totals = { books = 28, series = 3, authors = 3 },
+  }, { labels = LightHouse:pageLabels() })
+  local widget = Page.build{ model = model, plan = plan, covers = true, cover_widget = function() return nil end }
+  print(sc.tag .. "_fits=" .. tostring(widget:getSize().h <= plan.height))
+  print(sc.tag .. "_clipped=" .. tostring(#clipped_pills))
+  print(sc.tag .. "_clipped_titles=" .. tostring(#clipped_titles))
+end
+
+print("OK")
+`;
+
+describe("plugin v1.18.0 active-reading awareness", () => {
+  it("bumps plugin version consistently to 1.18.0 across _meta.lua, lighthouse_config.lua, and KOPLUGIN_VERSION", () => {
+    const metaLua = fs.readFileSync(path.join(KOPLUGIN_TEMPLATE_DIR, "_meta.lua"), "utf8");
+    const configLua = fs.readFileSync(path.join(KOPLUGIN_TEMPLATE_DIR, "lighthouse_config.lua"), "utf8");
+    expect(KOPLUGIN_VERSION).toBe("1.18.0");
+    expect(metaLua).toContain('version = "1.18.0"');
+    expect(configLua).toContain('plugin_version = "1.18.0"');
+  });
+
+  it("updates single open/closed book without full .sdr rescan, enforces live > sdr > kosync precedence, and renders Series rows cleanly on K5/PW3/PW5SE", () => {
+    if (!LUA_BINARY || !UNZIP_BINARY) return;
+    const { zip } = generateKoplugin({
+      baseUrl: "http://192.168.31.15:8086",
+      apiKey: "v118-test-key",
+      generatedAt: "2026-11-30T06:00:00.000Z",
+    });
+    const workdir = fs.mkdtempSync(path.join(os.tmpdir(), "koplugin-v118-"));
+    const booksDir = path.join(workdir, "books");
+    fs.mkdirSync(booksDir, { recursive: true });
+    const zipPath = path.join(workdir, "lighthouse.koplugin");
+    fs.writeFileSync(zipPath, zip);
+    const pluginsDir = path.join(workdir, "plugins");
+    fs.mkdirSync(pluginsDir, { recursive: true });
+    expect(spawnSync(UNZIP_BINARY as string, ["-q", zipPath, "-d", pluginsDir], { encoding: "utf8" }).status).toBe(0);
+
+    const pluginRoot = path.join(pluginsDir, KOPLUGIN_DIR_NAME);
+    const harnessPath = path.join(workdir, "active_reading_harness.lua");
+    fs.writeFileSync(harnessPath, ACTIVE_READING_HARNESS);
+    const res = spawnSync(LUA_BINARY as string, [harnessPath, pluginRoot, booksDir], {
+      encoding: "utf8",
+    });
+    expect(res.stderr).toBe("");
+    expect(res.status).toBe(0);
+
+    const out = Object.fromEntries(
+      res.stdout
+        .split("\n")
+        .filter((line) => line.includes("="))
+        .map((line) => {
+          const idx = line.indexOf("=");
+          return [line.slice(0, idx), line.slice(idx + 1)];
+        }),
+    );
+
+    expect(out.books_45).toBe("15%|45%|Unread");
+    expect(out.tapped_series_72).toBe("15%|72%|Unread");
+    expect(out.series_spice).toBe("#2 · 72%//0 / 17");
+    expect(out.series_server).toBe("#2 · 45%//0 / 4");
+    expect(out.series_local_unnum).toBe("Reading · 22%//0 / 3");
+    expect(out.books_after_close).toBe("15%|80%|Unread");
+    expect(out.scan_count).toBe("1->1");
+
+    for (const tag of ["k5", "pw3", "pw5se"]) {
+      expect(out[`${tag}_fits`]).toBe("true");
+      expect(out[`${tag}_clipped`]).toBe("0");
+      expect(out[`${tag}_clipped_titles`]).toBe("0");
+    }
   });
 });
