@@ -38,6 +38,7 @@ import {
   formatElscioneProgress,
 } from "./elscione";
 import { generateMetadataFilename } from "./filename";
+import { enabledNovelSources, sourceForUrl } from "./source-registry";
 import { getJobQueue } from "./jobs";
 import {
   validateEpubContent,
@@ -3845,6 +3846,45 @@ export function getLocalUploaderUrl(): string {
   return `http://127.0.0.1:${port}`;
 }
 
+type BotNovelSourceId = "elscione" | "lnori";
+
+function novelSourceIdForBotUrl(url: string): BotNovelSourceId | null {
+  const active = sourceForUrl(url);
+  if (
+    active?.kind === "novels" &&
+    (active.id === "elscione" || active.id === "lnori")
+  ) {
+    return active.id;
+  }
+  if (isElscioneUrl(url)) return "elscione";
+  if (isLnoriUrl(url)) return "lnori";
+  return null;
+}
+
+function novelSourceLabelForBot(sourceId: BotNovelSourceId | null): string {
+  if (sourceId === "elscione") return "Elscione";
+  if (sourceId === "lnori") return "Lnori";
+  return "Light Novel";
+}
+
+async function blockUnavailableNovelSource(
+  chatId: number,
+  statusMsgId: number | null,
+  articleUrl: string,
+): Promise<boolean> {
+  const sourceId = novelSourceIdForBotUrl(articleUrl);
+  if (sourceId && enabledNovelSources().includes(sourceId)) return false;
+
+  const message = sourceId
+    ? `⚠️ *${novelSourceLabelForBot(sourceId)} Source Disabled*\n\n` +
+      "This source is disabled in sources.json. This link was not imported.\n\n" +
+      "_Enable it and restart Lighthouse to use this link._"
+    : "⚠️ *Unsupported Novel Source*\n\n" +
+      "This link is not from a recognized Lighthouse light-novel source. Nothing was imported.";
+  await editOrSendMessage(chatId, statusMsgId, message, "Markdown");
+  return true;
+}
+
 let _ingestLnoriSeriesRunner: typeof ingestLnoriSeries = ingestLnoriSeries;
 export function setIngestLnoriSeriesRunnerForTest(
   runner: typeof ingestLnoriSeries | null,
@@ -3952,7 +3992,7 @@ export async function sendLnoriErrorCard(
   articleUrl: string,
   errorMsg: string,
 ): Promise<number | null> {
-  const sourceName = isElscioneUrl(articleUrl) ? "Elscione" : "Lnori";
+  const sourceName = novelSourceLabelForBot(novelSourceIdForBotUrl(articleUrl));
   const card =
     `⚠️ *${sourceName} Ingestion Failed*\n\n` +
     `🔗 *URL:* \`${escapeTelegramMarkdown(articleUrl)}\`\n` +
@@ -3967,7 +4007,7 @@ export async function sendLnoriIncompleteCard(
   statusMsgId: number | null,
   articleUrl: string,
 ): Promise<number | null> {
-  const sourceName = isElscioneUrl(articleUrl) ? "Elscione" : "Lnori";
+  const sourceName = novelSourceLabelForBot(novelSourceIdForBotUrl(articleUrl));
   const card =
     `⚠️ *${sourceName} Ingestion Incomplete*\n\n` +
     `🔗 *URL:* \`${escapeTelegramMarkdown(articleUrl)}\`\n` +
@@ -3982,8 +4022,10 @@ export async function runDirectLnoriFallback(
   statusMsgId: number | null,
   articleUrl: string,
 ): Promise<void> {
-  const isElscione = isElscioneUrl(articleUrl);
-  const sourceName = isElscione ? "Elscione" : "Lnori";
+  if (await blockUnavailableNovelSource(chatId, statusMsgId, articleUrl)) return;
+  const sourceId = novelSourceIdForBotUrl(articleUrl)!;
+  const isElscione = sourceId === "elscione";
+  const sourceName = novelSourceLabelForBot(sourceId);
   if (isLocalLnoriActive) {
     if (localLnoriQueue.length >= MAX_LOCAL_LNORI_QUEUE) {
       await editOrSendMessage(
@@ -4120,6 +4162,7 @@ export async function pollLnoriProgress(
   initialQueueLen: number | null = null,
   maxPollAttempts: number = 1200,
 ): Promise<void> {
+  if (await blockUnavailableNovelSource(chatId, statusMsgId, articleUrl)) return;
   let lastReportedPos = initialQueuePos;
   let lastReportedLen = initialQueueLen;
   let lastProgressText = "";
@@ -4289,6 +4332,14 @@ export async function consumeLnoriSseStream(
   response: Response,
   uploaderUrl: string,
 ): Promise<void> {
+  if (await blockUnavailableNovelSource(chatId, statusMsgId, articleUrl)) {
+    try {
+      await response.body?.cancel();
+    } catch (_cancelErr) {
+      void _cancelErr;
+    }
+    return;
+  }
   const reader = response.body?.getReader();
   if (!reader) {
     logError("No response body reader for SSE stream");
@@ -4429,8 +4480,10 @@ export async function handleLnoriUrlMessage(
   articleUrl: string,
   sender: string = "user",
 ): Promise<void> {
-  const isElscione = isElscioneUrl(articleUrl);
-  const sourceName = isElscione ? "Elscione" : "Lnori";
+  if (await blockUnavailableNovelSource(chatId, null, articleUrl)) return;
+  const sourceId = novelSourceIdForBotUrl(articleUrl)!;
+  const isElscione = sourceId === "elscione";
+  const sourceName = novelSourceLabelForBot(sourceId);
   log(
     `Detected ${sourceName} light novel URL in message: "${articleUrl}" from ${sender}`,
   );

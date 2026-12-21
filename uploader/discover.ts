@@ -24,6 +24,7 @@ import {
 } from "./volume-model";
 import discoverCatalog from "./discover-catalog.json";
 import { loadCuratedNewReleaseSeeds } from "./discover-seeds";
+import { enabledNovelSources } from "./source-registry";
 
 export type DiscoverSource = "lnori" | "elscione" | "both";
 export type DiscoverSourceFilter = "all" | "lnori" | "elscione";
@@ -176,6 +177,145 @@ export interface DiscoverDependencies {
    * refresh uses this so it can never re-derive its own output from the list it replaced.
    */
   skipSeedSupplement?: boolean;
+}
+
+type NovelSourceId = "elscione" | "lnori";
+
+function enabledNovelSourceIds(): NovelSourceId[] {
+  return enabledNovelSources().filter(
+    (id): id is NovelSourceId => id === "elscione" || id === "lnori",
+  );
+}
+
+function novelSourceEnabled(source: NovelSourceId): boolean {
+  return enabledNovelSources().includes(source);
+}
+
+function novelSourceFilterList(): string[] {
+  const enabled = new Set(enabledNovelSourceIds());
+  return ["all", ...["lnori", "elscione"].filter((id) => enabled.has(id as NovelSourceId))];
+}
+
+function novelSourceIdForUrl(url: string): NovelSourceId | null {
+  if (isLnoriUrl(url)) return "lnori";
+  if (isElscioneUrl(url)) return "elscione";
+  return null;
+}
+
+/**
+ * Scope a novel to the currently enabled novel sources. With both legacy
+ * sources enabled the object is left untouched so the existing catalogue
+ * remains byte-for-byte the same. With a subset enabled, source URLs,
+ * inventories, provenance and volume verification must no longer mention a
+ * disabled source.
+ */
+function filterNovelByEnabledSources(
+  novel: DiscoveredNovel,
+  enabled: ReadonlySet<NovelSourceId> = new Set(enabledNovelSourceIds()),
+): DiscoveredNovel | null {
+  if (enabled.has("elscione") && enabled.has("lnori")) return novel;
+
+  const originalUrls = novel.sourceUrls || {};
+  const sourceUrls: DiscoverSourceUrls = {};
+  if (enabled.has("elscione") && originalUrls.elscione) {
+    sourceUrls.elscione = originalUrls.elscione;
+  }
+  if (enabled.has("lnori") && originalUrls.lnori) {
+    sourceUrls.lnori = originalUrls.lnori;
+  }
+
+  const hadSourceUrls = Boolean(originalUrls.elscione || originalUrls.lnori);
+  if (hadSourceUrls && !sourceUrls.elscione && !sourceUrls.lnori) return null;
+  if (!hadSourceUrls && novel.source !== "both" && !enabled.has(novel.source)) {
+    return null;
+  }
+  if (!hadSourceUrls && novel.source === "both" && enabled.size === 0) return null;
+
+  const source: DiscoverSource =
+    sourceUrls.elscione && sourceUrls.lnori
+      ? "both"
+      : sourceUrls.elscione
+        ? "elscione"
+        : sourceUrls.lnori
+          ? "lnori"
+          : novel.source === "both"
+            ? enabled.has("elscione")
+              ? "elscione"
+              : "lnori"
+            : novel.source;
+
+  const filteredInventories = Array.isArray(novel.sources)
+    ? novel.sources.filter((inventory) => enabled.has(inventory.source))
+    : undefined;
+
+  let out: DiscoveredNovel = { ...novel, source, sourceUrls };
+
+  if (sourceUrls.elscione || sourceUrls.lnori) {
+    out = assignPrimarySource(out);
+  } else if (source !== "both") {
+    out = { ...out, primarySource: source, primaryUrl: "" };
+  }
+
+  if (filteredInventories !== undefined) {
+    out.sources = filteredInventories;
+    const inventoryMap: Record<string, VerifiedSourceInventory> = {};
+    for (const inventory of filteredInventories) {
+      inventoryMap[inventory.source] = inventory;
+    }
+    if (Object.keys(inventoryMap).length > 0) out.sourceInventories = inventoryMap;
+    else delete out.sourceInventories;
+
+    const verified = filteredInventories.filter((inventory) => inventory.status === "verified");
+    const volumes = new Set<number>();
+    for (const inventory of verified) {
+      for (const volume of inventory.volumes || []) {
+        if (typeof volume === "number" && Number.isFinite(volume) && volume >= 0) {
+          volumes.add(volume);
+        }
+      }
+    }
+    if (verified.length > 0) {
+      const sortedVolumes = Array.from(volumes).sort((a, b) => a - b);
+      out.verifiedVolumes = sortedVolumes;
+      out.verifiedVolumeCount = sortedVolumes.length;
+      out.sourceStatus = "verified";
+      out.volumeCount = sortedVolumes.length;
+      delete out.missingVolumeIndices;
+      delete out.missingVolumeCount;
+      delete out.allVerifiedOwned;
+    } else {
+      delete out.verifiedVolumes;
+      delete out.verifiedVolumeCount;
+      out.sourceStatus = filteredInventories.length > 0 &&
+          filteredInventories.every((inventory) => inventory.status === "error")
+        ? "error"
+        : "unverified";
+      out.volumeCount = out.catalogVolumeCount ?? out.volumeCount;
+    }
+  } else if (novel.sourceInventories) {
+    const inventoryMap: Record<string, VerifiedSourceInventory> = {};
+    for (const [sourceId, inventory] of Object.entries(novel.sourceInventories)) {
+      if (inventory && enabled.has(sourceId as NovelSourceId)) {
+        inventoryMap[sourceId] = inventory;
+      }
+    }
+    if (Object.keys(inventoryMap).length > 0) out.sourceInventories = inventoryMap;
+    else delete out.sourceInventories;
+  }
+
+  return out;
+}
+
+function filterNovelsByEnabledSources(
+  novels: DiscoveredNovel[],
+  enabled: ReadonlySet<NovelSourceId> = new Set(enabledNovelSourceIds()),
+): DiscoveredNovel[] {
+  const filtered: DiscoveredNovel[] = [];
+  for (const novel of novels) {
+    const scoped = filterNovelByEnabledSources(novel, enabled);
+    if (scoped) filtered.push(scoped);
+  }
+  return filtered;
 }
 
 const DISCOVER_CACHE_TTL_MS = 60 * 60 * 1000; // 1-hour TTL
@@ -941,8 +1081,13 @@ export function resolveRealDownloadSources(
     customLnoriSeries?: Array<{ id: number; slug: string }>;
   },
 ): RealSourceMatch | null {
-  const elscioneFolder = findRealElscioneFolder(title, romaji, native, options?.customElscioneFolders);
-  const lnoriItem = findRealLnoriSeries(title, romaji, native, options?.customLnoriSeries);
+  const enabled = new Set(enabledNovelSourceIds());
+  const elscioneFolder = enabled.has("elscione")
+    ? findRealElscioneFolder(title, romaji, native, options?.customElscioneFolders)
+    : null;
+  const lnoriItem = enabled.has("lnori")
+    ? findRealLnoriSeries(title, romaji, native, options?.customLnoriSeries)
+    : null;
 
   const realFolders = options?.customElscioneFolders || REAL_ELSCIONE_FOLDERS;
   const validElscioneFolder =
@@ -2066,8 +2211,9 @@ export async function ensureAllNovelsHaveSynopses(
   novels: DiscoveredNovel[],
   dependencies?: DiscoverDependencies,
 ): Promise<DiscoveredNovel[]> {
+  const scopedNovels = filterNovelsByEnabledSources(novels);
   return Promise.all(
-    novels.map(async (novel) => {
+    scopedNovels.map(async (novel) => {
       let finalSynopsis = cleanSynopsisText(novel.synopsis);
       if (isSynopsisInsufficient(finalSynopsis)) {
         finalSynopsis = await resolveFallbackSynopsis(novel, dependencies);
@@ -2144,6 +2290,8 @@ export function getCachedSourceInventory(
 ): VerifiedSourceInventory | null {
   const now = Date.now();
   const cleanUrl = url.trim();
+  const cachedSource = novelSourceIdForUrl(cleanUrl);
+  if (cachedSource && !novelSourceEnabled(cachedSource)) return null;
 
   // 1. In-memory check
   const mem = _sourceInventoryMemoryCache.get(cleanUrl);
@@ -2427,6 +2575,15 @@ export async function resolveSourceInventory(
   }
 
   const cleanUrl = url.trim();
+  if (!novelSourceEnabled(source)) {
+    return {
+      source,
+      url: cleanUrl,
+      status: "unverified",
+      error: `${source} source is disabled`,
+      verifiedAt: Date.now(),
+    };
+  }
 
   // Injectable resolver for unit tests and custom overrides
   if (dependencies?.resolveSourceVolumes) {
@@ -2521,17 +2678,18 @@ export async function resolveNovelSourceInventories(
   verifiedVolumeCount?: number;
   sourceStatus: "verified" | "unverified" | "error";
 }> {
+  const enabled = new Set(enabledNovelSourceIds());
   const sourcesToResolve: Array<{ source: "elscione" | "lnori"; url: string }> = [];
 
-  if (novel.sourceUrls?.elscione) {
+  if (novel.sourceUrls?.elscione && enabled.has("elscione")) {
     sourcesToResolve.push({ source: "elscione", url: novel.sourceUrls.elscione });
   }
-  if (novel.sourceUrls?.lnori) {
+  if (novel.sourceUrls?.lnori && enabled.has("lnori")) {
     sourcesToResolve.push({ source: "lnori", url: novel.sourceUrls.lnori });
   }
   if (Array.isArray(novel.sources)) {
     for (const s of novel.sources) {
-      if (s?.url && (s.source === "elscione" || s.source === "lnori")) {
+      if (s?.url && (s.source === "elscione" || s.source === "lnori") && enabled.has(s.source)) {
         if (!sourcesToResolve.some((item) => item.url === s.url)) {
           sourcesToResolve.push({ source: s.source, url: s.url });
         }
@@ -2594,6 +2752,9 @@ export function attachCachedInventoriesIfAvailable(
   novel: DiscoveredNovel,
   dependencies?: DiscoverDependencies,
 ): DiscoveredNovel {
+  const scoped = filterNovelByEnabledSources(novel);
+  if (!scoped) return novel;
+  novel = scoped;
   if (Array.isArray(novel.sources) && novel.sources.length > 0) {
     return novel;
   }
@@ -2682,9 +2843,9 @@ export function getCachedFeed(
   const mem = inMemoryFeedCache.get(feedKey);
   if (mem && now - mem.timestamp < DISCOVER_CACHE_TTL_MS) {
     try {
-      return JSON.parse(JSON.stringify(mem.data));
+      return filterNovelsByEnabledSources(JSON.parse(JSON.stringify(mem.data)));
     } catch {
-      return mem.data.map((n) => ({ ...n }));
+      return filterNovelsByEnabledSources(mem.data.map((n) => ({ ...n })));
     }
   }
 
@@ -2706,7 +2867,7 @@ export function getCachedFeed(
         }
         if (Array.isArray(parsed) && parsed.length > 0) {
           inMemoryFeedCache.set(feedKey, { data: parsed, timestamp: row.updated_at });
-          return parsed.map((n) => ({ ...n }));
+          return filterNovelsByEnabledSources(parsed.map((n) => ({ ...n })));
         }
       }
     }
@@ -3987,6 +4148,9 @@ function queryCalibreLibraryBooks(db: Database): any[] {
 export async function buildCompleteCatalogNovels(
   dependencies?: DiscoverDependencies,
 ): Promise<DiscoveredNovel[]> {
+  const enabled = new Set(enabledNovelSourceIds());
+  if (enabled.size === 0) return [];
+
   const elscioneFolders = dependencies?.customElscioneFolders || REAL_ELSCIONE_FOLDERS;
   const lnoriSeries = dependencies?.customLnoriSeries || REAL_LNORI_SERIES;
 
@@ -4009,7 +4173,7 @@ export async function buildCompleteCatalogNovels(
   const novels: DiscoveredNovel[] = [];
 
   // 1. Ingest all Elsci.one folders (~1,200+ series)
-  for (const folder of elscioneFolders) {
+  for (const folder of enabled.has("elscione") ? elscioneFolders : []) {
     const norm = normalizeTitleForMatch(folder);
     const can = canonicalTitleKey(folder);
     if (seenKeys.has(norm) || seenKeys.has(can)) continue;
@@ -4074,7 +4238,7 @@ export async function buildCompleteCatalogNovels(
   }
 
   // 2. Ingest all Lnori series (~880+ series)
-  for (const s of lnoriSeries) {
+  for (const s of enabled.has("lnori") ? lnoriSeries : []) {
     const slugTitle = s.slug.replace(/-/g, " ");
     const norm = normalizeTitleForMatch(slugTitle);
     const can = canonicalTitleKey(slugTitle);
@@ -4140,7 +4304,7 @@ export async function buildCompleteCatalogNovels(
     novels.push(novel);
   }
 
-  return novels;
+  return filterNovelsByEnabledSources(novels);
 }
 
 // Alias matching specification naming
@@ -4165,6 +4329,8 @@ export function invalidateDiscoverFeedCache(
   for (const tab of tabs) {
     const feedKey = `${DISCOVER_FEED_CACHE_VERSION}:feed:${tab}`;
     inMemoryFeedCache.delete(feedKey);
+    inMemoryFeedCache.delete(`${feedKey}:lnori`);
+    inMemoryFeedCache.delete(`${feedKey}:elscione`);
     cleared.push(feedKey);
   }
 
@@ -4182,8 +4348,9 @@ export function invalidateDiscoverFeedCache(
       initDiscoverCacheTable(db);
       // Fixed, allowlisted keys: one DELETE per known tab, never an interpolated key list.
       for (const tab of tabs) {
-        db.query("DELETE FROM discover_cache WHERE feed_key = ?").run(
-          `${DISCOVER_FEED_CACHE_VERSION}:feed:${tab}`,
+        const key = `${DISCOVER_FEED_CACHE_VERSION}:feed:${tab}`;
+        db.query("DELETE FROM discover_cache WHERE feed_key IN (?, ?, ?)").run(
+          key, `${key}:lnori`, `${key}:elscione`,
         );
       }
       if (inventoryKey) {
@@ -4207,10 +4374,17 @@ export async function fetchDiscoverFeed(
   dependencies?: DiscoverDependencies,
   meta?: DiscoverFeedMeta,
 ): Promise<DiscoveredNovel[]> {
-  const cacheKey = `${DISCOVER_FEED_CACHE_VERSION}:feed:${tab}`;
+  const enabled = enabledNovelSourceIds();
+  const baseKey = `${DISCOVER_FEED_CACHE_VERSION}:feed:${tab}`;
+  const cacheKey = enabled.length === 1 ? `${baseKey}:${enabled[0]}` : baseKey;
+  if (enabled.length === 0) {
+    meta?.feedErrors.push("No novel sources are enabled");
+    return [];
+  }
 
   // 1. Check cache
-  const cached = getCachedFeed(cacheKey, dependencies);
+  const cached = getCachedFeed(cacheKey, dependencies) ??
+    (cacheKey !== baseKey ? getCachedFeed(baseKey, dependencies) : null);
   if (cached && cached.length > 0) {
     if (meta) meta.feedSource = "cache";
     const verified = await ensureAllNovelsHaveSynopses(cached, dependencies);
@@ -4280,6 +4454,8 @@ export async function fetchDiscoverFeed(
     }
   }
 
+  freshNovels = filterNovelsByEnabledSources(freshNovels);
+
   // Strict Deduplication:
   // - Deduplicate within feed
   // - Ensure New Releases does not contain titles already present in Trending
@@ -4315,11 +4491,11 @@ export async function fetchDiscoverFeed(
 
     freshNovels = deduplicateDiscoverNovels(freshNovels);
 
-    const seedCandidates = (() => {
+    const seedCandidates = filterNovelsByEnabledSources((() => {
       if (dependencies?.seedNewNovels) return dependencies.seedNewNovels;
       const curated = loadCuratedNewReleaseSeeds({ compiledSeeds: SEED_NEW_NOVELS });
       return curated.novels;
-    })();
+    })());
     for (const seed of seedCandidates) {
       const norm = normalizeTitleForMatch(seed.title);
       const can = canonicalTitleKey(seed.title);
@@ -4341,6 +4517,8 @@ export async function fetchDiscoverFeed(
   } else {
     freshNovels = deduplicateDiscoverNovels(freshNovels);
   }
+
+  freshNovels = filterNovelsByEnabledSources(freshNovels);
 
   // Ensure all discovered novels have complete, engaging, non-empty synopses
   freshNovels = await ensureAllNovelsHaveSynopses(freshNovels, dependencies);
@@ -4399,6 +4577,7 @@ async function fetchOnlineFeedWithFallback(
   timeoutMs: number,
   dependencies?: DiscoverDependencies,
 ): Promise<DiscoveredNovel[] | null> {
+  if (enabledNovelSourceIds().length === 0) return null;
   const fetcher = dependencies?.fetch ?? safeFetchWithSsrf;
   const sort = tab === "trending"
     ? ["TRENDING_DESC", "POPULARITY_DESC"]
@@ -4849,6 +5028,7 @@ export async function searchAniListNovels(
   searchQuery: string,
   dependencies?: DiscoverDependencies,
 ): Promise<DiscoveredNovel[]> {
+  if (enabledNovelSourceIds().length === 0) return [];
   const isTestEnv =
     process.env.NODE_ENV === "test" ||
     typeof (globalThis as any).it === "function";
@@ -5044,6 +5224,7 @@ export async function searchUniversalNovels(
   searchQuery: string,
   dependencies?: DiscoverDependencies,
 ): Promise<DiscoveredNovel[]> {
+  if (enabledNovelSourceIds().length === 0) return [];
   const normQuery = normalizeTitleForMatch(searchQuery);
   if (!normQuery) return [];
 
@@ -5078,10 +5259,10 @@ export async function searchUniversalNovels(
 
   const results: DiscoveredNovel[] = [];
 
-  const allSeeds = [
+  const allSeeds = filterNovelsByEnabledSources([
     ...(dependencies?.seedTrendingNovels ?? SEED_TRENDING_NOVELS),
     ...(dependencies?.seedNewNovels ?? SEED_NEW_NOVELS),
-  ];
+  ]);
 
   const matchesNovel = (existing: DiscoveredNovel, novel: DiscoveredNovel): boolean => {
     const normA = normalizeTitleForMatch(existing.title);
@@ -5190,7 +5371,10 @@ export async function searchUniversalNovels(
   }
 
   // 3. Search ALL Elsci.one folders (~1,100+ folders)
-  const elscioneFolders = dependencies?.customElscioneFolders || REAL_ELSCIONE_FOLDERS;
+  const enabledSources = new Set(enabledNovelSourceIds());
+  const elscioneFolders = enabledSources.has("elscione")
+    ? dependencies?.customElscioneFolders || REAL_ELSCIONE_FOLDERS
+    : [];
   for (const folder of elscioneFolders) {
     const normF = normalizeTitleForMatch(folder);
     const folderTokens = getSignificantTokens(folder);
@@ -5252,7 +5436,9 @@ export async function searchUniversalNovels(
   }
 
   // 4. Search ALL Lnori series (883 series)
-  const lnoriSeries = dependencies?.customLnoriSeries || REAL_LNORI_SERIES;
+  const lnoriSeries = enabledSources.has("lnori")
+    ? dependencies?.customLnoriSeries || REAL_LNORI_SERIES
+    : [];
   for (const s of lnoriSeries) {
     const slugTitle = s.slug.replace(/-/g, " ");
     const normS = normalizeTitleForMatch(slugTitle);
@@ -5346,6 +5532,21 @@ export async function getDiscoverNovels(
   const sortBy: DiscoverSort = params.sort || "popularity";
   const page = Math.max(1, params.page || 1);
   const pageSize = Math.max(1, Math.min(100, params.pageSize || 36));
+  const enabledSourceSet = new Set(enabledNovelSourceIds());
+  if (sourceFilter !== "all" && !enabledSourceSet.has(sourceFilter as NovelSourceId)) {
+    return {
+      success: true,
+      tab,
+      novels: [],
+      count: 0,
+      genres: [],
+      sources: novelSourceFilterList(),
+      page: 1,
+      pageSize,
+      totalPages: 1,
+      counts: { trending: null, newReleases: null, all: null },
+    };
+  }
 
   const needsFullCrossCheck =
     statusFilter === "available" ||
@@ -5368,6 +5569,7 @@ export async function getDiscoverNovels(
   } else {
     allNovels = await fetchDiscoverFeed(tab, fetchDeps, feedMeta);
   }
+  allNovels = filterNovelsByEnabledSources(allNovels, enabledSourceSet);
 
   // 2. Extract unique available genres from this feed
   const genreSet = new Set<string>();
@@ -5501,7 +5703,7 @@ export async function getDiscoverNovels(
     novels: finalNovels,
     count: totalCount,
     genres: availableGenres,
-    sources: ["all", "lnori", "elscione"],
+    sources: novelSourceFilterList(),
     page: clampedPage,
     pageSize,
     totalPages,
@@ -5583,6 +5785,10 @@ export async function enqueueDiscoverIngest(
     throw new Error("Invalid 'source' parameter. Must be 'lnori' or 'elscione'");
   }
 
+  if (!novelSourceEnabled(source)) {
+    throw new Error(`Novel source '${source}' is disabled in sources.json`);
+  }
+
   const cleanUrl = url.trim();
 
   if (source === "lnori") {
@@ -5656,6 +5862,7 @@ export async function getDiscoverNovelById(
   if (!novelId || typeof novelId !== "string" || !novelId.trim()) {
     return null;
   }
+  if (enabledNovelSourceIds().length === 0) return null;
   const cleanId = novelId.trim();
   const normId = normalizeTitleForMatch(cleanId);
   const canId = canonicalTitleKey(cleanId);
@@ -5683,10 +5890,10 @@ export async function getDiscoverNovelById(
   };
 
   // 1. Search in trending/new seeds first
-  const allSeeds = [
+  const allSeeds = filterNovelsByEnabledSources([
     ...(dependencies?.seedTrendingNovels ?? SEED_TRENDING_NOVELS),
     ...(dependencies?.seedNewNovels ?? SEED_NEW_NOVELS),
-  ];
+  ]);
 
   let candidate: DiscoveredNovel | null = null;
   for (const s of allSeeds) {
@@ -5726,6 +5933,9 @@ export async function getDiscoverNovelById(
   if (!candidate) {
     return null;
   }
+  const scopedCandidate = filterNovelByEnabledSources(candidate);
+  if (!scopedCandidate) return null;
+  candidate = scopedCandidate;
 
   // Preserve the exact novelId requested by caller (e.g. anilist-67523-date-a-live)
   // so downstream client state (activeDiscoverItem, discoverNovelsMap) matches seamlessly

@@ -1,0 +1,10 @@
+{
+  "enabled": [
+    "elscione",
+    "lnori",
+    "standardebooks",
+    "gutenberg",
+    "openlibrary",
+    "archive"
+  ]
+}
