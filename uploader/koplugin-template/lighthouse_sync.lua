@@ -50,28 +50,42 @@ function Sync.buildHighlightSyncPayload(record)
     }
 end
 
---- Deterministic fingerprint `<count>:<newest_datetime>:<total_chars>` for deduping auto-sync.
+local function appendFingerprintField(parts, value)
+    if value == nil then
+        parts[#parts + 1] = "n"
+        return
+    end
+    local text = tostring(value)
+    parts[#parts + 1] = "s" .. #text .. ":" .. text
+end
+
+--- Deterministic content fingerprint for deduping automatic highlight sync.
 -- @tparam table record normalized record from `Sidecar`
 -- @treturn string
 function Sync.highlightFingerprint(record)
-    if type(record) ~= "table" or type(record.annotations) ~= "table" then return "0::0" end
-    local count = 0
-    local newest = ""
-    local chars = 0
-    for idx = 1, #record.annotations do
-        local ann = record.annotations[idx]
-        if type(ann) == "table" then
-            local text = Sidecar.annotationText(ann)
-            local notes = Sidecar.annotationNote(ann)
-            if text ~= "" or notes ~= "" then
-                count = count + 1
-                chars = chars + #text + #notes
-                local dt = Status.str(ann.datetime)
-                if dt > newest then newest = dt end
-            end
-        end
+    local payload = Sync.buildHighlightSyncPayload(record)
+    if not payload then return "v2:00000000:00000000" end
+    local encoded = {}
+    for idx = 1, #payload.entries do
+        local entry = payload.entries[idx]
+        local fields = {}
+        appendFingerprintField(fields, entry.text)
+        appendFingerprintField(fields, entry.notes)
+        appendFingerprintField(fields, entry.chapter)
+        appendFingerprintField(fields, entry.page)
+        appendFingerprintField(fields, entry.datetime)
+        local body = table.concat(fields)
+        encoded[idx] = #body .. ":" .. body
     end
-    return string.format("%d:%s:%d", count, newest, chars)
+    table.sort(encoded)
+    local canonical = table.concat(encoded)
+    local first, second = 5381, 52711
+    for idx = 1, #canonical do
+        local byte = string.byte(canonical, idx)
+        first = (first * 131 + byte) % 2147483647
+        second = (second * 65599 + byte) % 2147483629
+    end
+    return string.format("v2:%08x:%08x", first, second)
 end
 
 --- Sends one book's highlights to `/api/highlights/sync` if new or forced.
@@ -126,12 +140,13 @@ function Sync.syncBookHighlights(deps, record, options)
     return true, "synced", #payload.entries
 end
 
---- Flushes any pending offline highlight syncs queued when closing books offline.
+--- Flushes pending offline highlight syncs queued when closing books offline.
 -- @tparam table deps { config, Client, JSON, settings, logger, NetworkMgr, Sidecar }
--- @tparam[opt] table options { silent = boolean, timeout = number }
+-- @tparam[opt] table options { silent = boolean, timeout = number, limit = number, seen = table }
 -- @tparam[opt] function syncOne optional callback `(record, opts) -> ok, reason, count`
 -- @treturn number flushed book count
 -- @treturn number remaining queued count
+-- @treturn string|nil sync failure reason
 function Sync.flushHighlightOutbox(deps, options, syncOne)
     options = type(options) == "table" and options or {}
     local Client = deps.Client
@@ -141,6 +156,8 @@ function Sync.flushHighlightOutbox(deps, options, syncOne)
     local sidecar = deps.Sidecar or Sidecar
     local sync_fn = type(syncOne) == "function" and syncOne
         or function(rec, opts) return Sync.syncBookHighlights(deps, rec, opts) end
+    local limit = tonumber(options.limit)
+    local seen = type(options.seen) == "table" and options.seen or nil
 
     if not Client.isConfigured(config) then
         return 0, Outbox.count(settings)
@@ -152,30 +169,43 @@ function Sync.flushHighlightOutbox(deps, options, syncOne)
     end
 
     local flushed = 0
+    local inspected = 0
+    local failure = nil
     for idx = 1, #pending do
+        if limit and inspected >= limit then break end
         local book_path = pending[idx]
-        if not sidecar.bookExists(book_path) then
-            Outbox.remove(settings, book_path)
-        else
-            local record = sidecar.read(book_path)
-            if not record or type(record.annotations) ~= "table" or #record.annotations == 0 then
+        if not seen or not seen[book_path] then
+            inspected = inspected + 1
+            if seen then seen[book_path] = true end
+            if not sidecar.bookExists(book_path) then
                 Outbox.remove(settings, book_path)
             else
-                local ok, reason = sync_fn(record, {
-                    silent = true,
-                    timeout = options.timeout or 10,
-                })
-                if ok then
-                    Outbox.remove(settings, book_path)
-                    if reason == "synced" then
-                        flushed = flushed + 1
+                local read_ok, record = pcall(sidecar.read, book_path)
+                if read_ok and type(record) == "table" and type(record.annotations) == "table" then
+                    local payload = Sync.buildHighlightSyncPayload(record)
+                    if not payload then
+                        Outbox.remove(settings, book_path)
+                    else
+                        local ok, reason = sync_fn(record, {
+                            silent = true,
+                            timeout = options.timeout or 10,
+                        })
+                        if ok then
+                            Outbox.remove(settings, book_path)
+                            if reason == "synced" then
+                                flushed = flushed + 1
+                            end
+                        else
+                            failure = reason or "sync_failed"
+                            break
+                        end
                     end
                 end
             end
         end
     end
 
-    return flushed, Outbox.count(settings)
+    return flushed, Outbox.count(settings), failure
 end
 
 --- Counts normalized server sessions that do not yet exist locally on this device.

@@ -5786,7 +5786,7 @@ end
 -- @treturn number remaining queued count
 function LightHouse:flushHighlightOutbox(options)
     options = type(options) == "table" and options or {}
-    local flushed, remaining = Sync.flushHighlightOutbox({
+    local flushed, remaining, failure = Sync.flushHighlightOutbox({
         config = config,
         Client = Client,
         JSON = JSON,
@@ -5800,17 +5800,66 @@ function LightHouse:flushHighlightOutbox(options)
     if not options.silent and flushed > 0 then
         notice(T(_("Synced queued highlights for %1 book(s)."), tostring(flushed)), 3)
     end
-    return flushed, remaining
+    return flushed, remaining, failure
 end
 
 --- KOReader event hook: flushes queued offline highlight syncs when Wi-Fi connects.
 function LightHouse:onNetworkConnected()
+    if self._outbox_flush_scheduled then return end
     if not self:autoSyncHighlightsEnabled() then return end
     if Outbox.count(G_reader_settings) == 0 then return end
-    UIManager:scheduleIn(2, function()
-        pcall(function()
-            self:flushHighlightOutbox({ silent = true, timeout = 10 })
+    if not Client.isConfigured(config) or not NetworkMgr:isOnline() then return end
+
+    local seen = {}
+    self._outbox_flush_scheduled = true
+
+    local function finish()
+        self._outbox_flush_scheduled = false
+    end
+
+    local function run()
+        if not self._outbox_flush_scheduled then return end
+        if not self:autoSyncHighlightsEnabled()
+            or not Client.isConfigured(config)
+            or not NetworkMgr:isOnline() then
+            finish()
+            return
+        end
+
+        local call_ok, _flushed, remaining, failure = pcall(function()
+            return self:flushHighlightOutbox({
+                silent = true,
+                timeout = 5,
+                limit = 3,
+                seen = seen,
+            })
         end)
+        if not call_ok or failure then
+            finish()
+            return
+        end
+
+        local unseen = false
+        local pending = Outbox.list(G_reader_settings)
+        for idx = 1, #pending do
+            if not seen[pending[idx]] then
+                unseen = true
+                break
+            end
+        end
+        if remaining > 0 and unseen then
+            UIManager:scheduleIn(0.5, function()
+                local ok = pcall(run)
+                if not ok then finish() end
+            end)
+        else
+            finish()
+        end
+    end
+
+    UIManager:scheduleIn(2, function()
+        local ok = pcall(run)
+        if not ok then finish() end
     end)
 end
 

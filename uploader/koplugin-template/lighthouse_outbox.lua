@@ -3,7 +3,7 @@ Persistent offline highlight sync queue for LightHouse.
 
 Stores book file paths whose highlights could not be synced (for example while
 reading in airplane mode or when the server was temporarily unreachable) inside
-`G_reader_settings`, deduplicated and bounded so retries are safe and fast when
+`G_reader_settings`, deduplicated in first-seen order so retries are safe when
 Wi-Fi reconnects.
 
 @module koplugin.lighthouse_outbox
@@ -12,7 +12,6 @@ Wi-Fi reconnects.
 local Outbox = {}
 
 Outbox.SETTING_KEY = "lighthouse_highlight_outbox"
-Outbox.MAX_ITEMS = 100
 
 local function normalizeList(raw)
     if type(raw) ~= "table" then return {} end
@@ -46,7 +45,6 @@ function Outbox.count(settings)
 end
 
 --- Adds a book path to the offline sync queue without duplicates.
--- Drops the oldest entries if the queue exceeds `Outbox.MAX_ITEMS`.
 -- @tparam table settings G_reader_settings-compatible store
 -- @string book_path absolute book file path
 -- @treturn boolean true when persisted
@@ -65,9 +63,6 @@ function Outbox.enqueue(settings, book_path)
         end
     end
     items[#items + 1] = book_path
-    while #items > Outbox.MAX_ITEMS do
-        table.remove(items, 1)
-    end
     settings:saveSetting(Outbox.SETTING_KEY, items)
     return true, #items
 end
