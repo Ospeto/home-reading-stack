@@ -1893,6 +1893,8 @@
     #discoverSourceControls {display:grid; gap:8px!important;}
     #discoverSourceControls button { white-space:normal; padding:4px!important; }
     #discoverGrid,#sourceFeedGrid {grid-template-columns:repeat(5,minmax(0,1fr))!important;}
+    #sourceLoadMore {display:block;margin:28px auto;min-height:48px;padding:0 32px;background:var(--sea);color:var(--paper);border-radius:24px;font-weight:700;}
+    #sourceLoadMore:disabled {opacity:.7;cursor:wait;}
     #sourceFeedState { color:var(--quiet); font-size:14px; border-top:1px solid var(--rule); margin-top:20px; padding:16px 0; }
     #sourceFeedGrid>div:not(.col-span-full),#libraryGridView .book-card { padding:0; border:0; background:none; box-shadow:none; min-width:0; overflow-wrap:anywhere; }
     #libraryGridView .book-cover-container,#sourceFeedGrid img,#continueStory img { aspect-ratio:2/3!important; object-fit:cover; border-radius:3px 7px 7px 3px; box-shadow:0 7px 12px #152e2d20,0 2px 3px #152e2d22; }
@@ -4477,6 +4479,7 @@
           Discover is driven by the backend registry. Enabled sources only are listed in the Source control:
           Elsci.one and Lnori (novels) plus Standard Ebooks, Project Gutenberg OPDS, Open Library (discovery links),
           and Internet Archive (open-license EPUBs). Open Library is marked Discovery Only · No direct EPUB.
+          Choose Load More below the catalog to see the next results without losing your place. If a page fails, Retry requests that page again after any countdown.
           Choose Find EPUB to search enabled Gutenberg and Internet Archive catalogs by title, then check the
           edition and choose Import. Imported and Already in Library require a verified Calibre ID.
           Failed cards show Download, EPUB Validation or Calibre and offer Retry. If the status is unknown
@@ -6707,6 +6710,7 @@
       const stateEl = document.getElementById('sourceFeedState');
       if (!panel || !grid) return;
       const seq = ++discoverSourcesState.feedSeq;
+      document.getElementById('sourceLoadMore')?.remove();
       discoverSourcesState.activeFeedId = sourceId;
       panel.classList.remove('hidden');
       document.getElementById('discoverGrid')?.classList.add('hidden');
@@ -6715,11 +6719,12 @@
       if (stateEl) stateEl.textContent = 'Loading ' + sourceFeedLabelById(sourceId) + '…';
       setHtml(grid, '<div class="col-span-full text-xs text-zinc-400 py-6">Loading catalog…</div>');
       try {
-        const items = await fetchSourceItems(sourceId, query);
+        const {items, nextPage} = await fetchSourcePage(sourceId, query);
         if (seq !== discoverSourcesState.feedSeq) return;
         catalogSnapshots.set(cacheKey, items);
         if (catalogSnapshots.size > 12) catalogSnapshots.delete(catalogSnapshots.keys().next().value);
         renderSourceFeedCards(items, sourceId);
+        if (nextPage) addSourceContinuation(panel, sourceId, query, seq, items, nextPage);
       } catch (err) {
         if (seq !== discoverSourcesState.feedSeq) return;
         const cached = catalogSnapshots.get(cacheKey);
@@ -6735,14 +6740,60 @@
       }
     }
 
-    async function fetchSourceItems(sourceId, query) {
+    function addSourceContinuation(panel, sourceId, query, seq, items, nextPage) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.id = 'sourceLoadMore';
+      button.setAttribute('aria-controls', 'sourceFeedGrid');
+      button.textContent = 'Load More';
+      panel.append(button);
+      const seen = new Set(items.map(item => item.key));
+      button.onclick = async () => {
+        if (button.disabled || seq !== discoverSourcesState.feedSeq || !nextPage) return;
+        button.disabled = true;
+        button.textContent = 'Loading…';
+        try {
+          const page = await fetchSourcePage(sourceId, query, nextPage);
+          if (seq !== discoverSourcesState.feedSeq) return;
+          const previous = items.length;
+          items = items.concat(page.items.filter(item => {
+            if (seen.has(item.key)) return false;
+            seen.add(item.key);
+            return true;
+          }));
+          renderSourceFeedCards(items, sourceId, previous);
+          nextPage = page.nextPage;
+          // Keep the footer height when the last results fit in the current row.
+          if (!nextPage) {
+            button.style.visibility = 'hidden';
+            button.onclick = null;
+            return;
+          }
+          button.textContent = 'Load More';
+          button.disabled = false;
+        } catch (err) {
+          if (seq !== discoverSourcesState.feedSeq) return;
+          const delay = retryDelay(err);
+          if (delay) return deferRetry(button, delay);
+          button.textContent = 'Retry';
+          button.disabled = false;
+        }
+      };
+    }
+
+    async function fetchSourcePage(sourceId, query, page = 1) {
       const params = new URLSearchParams();
       if (query.trim()) params.set('q', query.trim());
+      if (page > 1) params.set('page', String(page));
       const res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/feed?' + params.toString(), { cache: 'no-store' });
       if (!res.ok) throw res;
       const data = await res.json();
       const items = Array.isArray(data.items) ? data.items.filter(item => item && typeof item.key === 'string' && typeof item.url === 'string' && /^https:\/\//i.test(item.url)) : [];
-      return items.map(item => ({ ...item, provider: sourceId }));
+      const unique = new Map();
+      for (const item of items) {
+        if (!unique.has(item.key)) unique.set(item.key, { ...item, provider: sourceId });
+      }
+      return { items: [...unique.values()], nextPage: page < 10000 && data.nextPage === page + 1 ? data.nextPage : null };
     }
 
     async function findSourceEpub(title, retryIds, retained = []) {
@@ -6752,10 +6803,11 @@
       const providers = discoverSourcesState.sources.filter(s => s.kind === 'epub' && (retryIds || ['gutenberg', 'archive']).includes(s.id));
       state.textContent = 'Finding EPUBs for “' + title + '”…';
       if (!retryIds) grid.replaceChildren();
-      const results = await Promise.allSettled(providers.map(s => fetchSourceItems(s.id, title)));
+      document.getElementById('sourceLoadMore')?.remove();
+      const results = await Promise.allSettled(providers.map(s => fetchSourcePage(s.id, title)));
       if (seq !== discoverSourcesState.feedSeq) return;
       const failed = providers.filter((_, i) => results[i].status === 'rejected');
-      const items = retained.concat(results.flatMap(r => r.status === 'fulfilled' ? r.value : []));
+      const items = retained.concat(results.flatMap(r => r.status === 'fulfilled' ? r.value.items : []));
       renderSourceFeedCards(items, 'openlibrary', retained.length);
       state.textContent = providers.length ? items.length + ' EPUB results for “' + title + '”' : 'Enable Project Gutenberg or Internet Archive to find EPUBs.';
       if (failed.length) {
@@ -6780,7 +6832,8 @@
         return;
       }
       if (stateEl) stateEl.textContent = items.length + ' result' + (items.length === 1 ? '' : 's') + ' from ' + sourceFeedLabelById(sourceId);
-      const html = items.map((item, index) => {
+      const html = items.slice(preserved).map((item, offset) => {
+        const index = preserved + offset;
         const provider = discoverSourcesState.sources.find(s => s.id === item.provider);
         const title = escapeHtml(item.title || 'Untitled');
         const author = escapeHtml(item.author || 'Unknown author');
@@ -6799,11 +6852,9 @@
           '<button type="button" id="sourceImportBtn-' + index + '" data-item="' + index + '" class="flex-1 py-1.5 px-2 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-[11px] rounded-xl active:scale-[0.96]">' + action + '</button>' +
           '</div><div role="status" class="text-xs text-rose-400"></div></div>';
       }).join('');
-      const prior = preserved ? Array.from(grid.children) : [];
-      setHtml(grid, html);
-      prior.forEach((card, i) => grid.children[i]?.replaceWith(card));
-      grid.querySelectorAll('button[data-item]').forEach(button => {
-        if (Number(button.dataset.item) < preserved) return;
+      const batch = document.createElement('template');
+      setHtml(batch, html);
+      batch.content.querySelectorAll('button[data-item]').forEach(button => {
         const item = items[Number(button.dataset.item)];
         button.onclick = () => {
           const provider = discoverSourcesState.sources.find(s => s.id === item.provider);
@@ -6811,6 +6862,8 @@
           if (provider?.kind === 'epub') return importSourceBook(provider.id, item.key, button);
         };
       });
+      if (!preserved) grid.replaceChildren();
+      grid.append(batch.content);
     }
 
     async function importSourceBook(sourceId, key, button) {
@@ -6975,6 +7028,7 @@
       }
       clearTimeout(discoverSearchDebounceTimer);
       discoverSourcesState.feedSeq++;
+      document.getElementById('sourceLoadMore')?.remove();
       discoverFilter.q = val;
       discoverFilter.page = 1;
       discoverSearchDebounceTimer = setTimeout(() => {

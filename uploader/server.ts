@@ -68,6 +68,7 @@ import {
   listSources,
   enabledNovelSources,
   type Source,
+  type SourcePage,
   type SourceBook,
 } from "./source-registry";
 import {
@@ -4014,7 +4015,8 @@ function jsonResponse(data: any, status = 200, origin?: string) {
 
 const SOURCE_FEED_CACHE_LIMIT = 32;
 const SOURCE_IMPORT_BODY_LIMIT = 4096;
-const sourceFeedCache = new WeakMap<Source, Map<string, { expiresAt: number; items: SourceBook[] }>>();
+const SOURCE_PAGE_LIMIT = 10000;
+const sourceFeedCache = new WeakMap<Source, Map<string, { expiresAt: number; result: SourcePage }>>();
 
 class SourceFeedTimeoutError extends Error {}
 
@@ -4049,23 +4051,29 @@ function normalizeSourceBook(source: Source, value: unknown): SourceBook | null 
   };
 }
 
-async function getSourceFeedForQuery(source: Source, query: string): Promise<SourceBook[]> {
-  const cached = sourceFeedCache.get(source)?.get(query);
-  if (cached && cached.expiresAt > Date.now()) return cached.items.map((item) => ({ ...item }));
+async function getSourceFeedForQuery(source: Source, query: string, page: number): Promise<SourcePage> {
+  const cacheKey = JSON.stringify([query, page]);
+  const cached = sourceFeedCache.get(source)?.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.result;
   const timeoutMs = Math.max(1, serverDependencies.sourceFeedTimeoutMs ?? SOURCE_FEED_TIMEOUT_MS);
   const maxItems = Math.max(1, serverDependencies.sourceFeedMaxItems ?? SOURCE_FEED_MAX_ITEMS);
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const raw: unknown = await Promise.race([
-      Promise.resolve().then(() => source.feed!(query)),
+    const raw = await Promise.race([
+      Promise.resolve().then(async () => source.feedPage
+        ? source.feedPage(query, page)
+        : { items: await source.feed!(query), nextPage: null }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new SourceFeedTimeoutError("Source feed timed out")), timeoutMs);
       }),
     ]);
-    if (!Array.isArray(raw)) throw new Error("Source feed returned malformed data");
+    if (!Array.isArray(raw?.items) || (raw.nextPage !== null && raw.nextPage !== page + 1)) {
+      throw new Error("Source feed returned malformed data");
+    }
+    if (source.feedPage && raw.items.length > maxItems) throw new Error("Source page exceeds the item limit");
     const items: SourceBook[] = [];
     const seen = new Set<string>();
-    for (const value of raw) {
+    for (const value of raw.items) {
       if (items.length >= maxItems) break;
       const item = normalizeSourceBook(source, value);
       if (!item || seen.has(item.key)) continue;
@@ -4081,8 +4089,9 @@ async function getSourceFeedForQuery(source: Source, query: string): Promise<Sou
       const oldest = perSource.keys().next().value;
       if (oldest !== undefined) perSource.delete(oldest);
     }
-    perSource.set(query, { expiresAt: Date.now() + SOURCE_FEED_CACHE_TTL_MS, items: items.map((item) => ({ ...item })) });
-    return items;
+    const result = { items, nextPage: page === SOURCE_PAGE_LIMIT ? null : raw.nextPage };
+    perSource.set(cacheKey, { expiresAt: Date.now() + SOURCE_FEED_CACHE_TTL_MS, result });
+    return result;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
@@ -4157,16 +4166,25 @@ async function handleSourceRoutes(
   if (!source) return jsonResponse({ error: "Source not found" }, 404, corsOrigin);
 
   if (operation === "feed") {
-    if (typeof source.feed !== "function") {
+    if (!source.feed && !source.feedPage) {
       return jsonResponse({ error: "This source does not support feeds" }, 400, corsOrigin);
     }
     const rawQuery = url.searchParams.get("q") ?? "";
     if (rawQuery.length > SOURCE_QUERY_MAX_LENGTH) {
       return jsonResponse({ error: "Query is too long" }, 400, corsOrigin);
     }
+    const pages = url.searchParams.getAll("page");
+    const rawPage = pages[0] ?? "1";
+    const page = Number(rawPage);
+    if (pages.length > 1 || !/^[0-9]+$/.test(rawPage) || page < 1 || page > SOURCE_PAGE_LIMIT) {
+      return jsonResponse({ error: "Invalid page number" }, 400, corsOrigin);
+    }
+    if (!source.feedPage && page !== 1) {
+      return jsonResponse({ error: "This source does not support pagination" }, 400, corsOrigin);
+    }
     try {
-      const items = await getSourceFeedForQuery(source, rawQuery.trim());
-      return jsonResponse({ items }, 200, corsOrigin);
+      const result = await getSourceFeedForQuery(source, rawQuery.trim(), page);
+      return jsonResponse(source.feedPage ? result : { items: result.items }, 200, corsOrigin);
     } catch (error: any) {
       if (error instanceof SourceFeedTimeoutError) {
         return jsonResponse({ error: "Source feed timed out" }, 504, corsOrigin);

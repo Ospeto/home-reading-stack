@@ -1,4 +1,4 @@
-import type { Source, SourceBook } from "../source-registry";
+import type { Source, SourceBook, SourcePage } from "../source-registry";
 import { cacheFor, cached, sourceFetch, type AdapterOptions } from "./helpers";
 
 const hosts = ["archive.org"];
@@ -34,30 +34,34 @@ function publicEpub(file: unknown): file is Row & { name: string } {
 }
 
 export function InternetArchiveAdapter(options: AdapterOptions = {}): Required<Source> {
-  const cache = cacheFor<SourceBook[]>();
+  const cache = cacheFor<SourcePage>();
   const get = async (url: string) => (await sourceFetch(url, {
     allowedHosts: hosts, accept: "application/json", maxBytes: options.maxBytes, timeoutMs: options.timeoutMs,
   }, options.http)).json();
+  const feedPage = async (query: string, page: number) => {
+    const topic = query.trim().slice(0, 80).replace(/["\\\x00-\x1f]/g, " ").trim();
+    return cached(cache, 16, JSON.stringify([topic, page]), 300_000, async () => {
+      const q = filters.join(" AND ") + (topic ? ' AND title:"' + topic + '"' : "");
+      const url = "https://archive.org/advancedsearch.php?q=" + encodeURIComponent(q) +
+        "&rows=24&page=" + page + "&output=json&sort[]=downloads+desc&sort[]=identifier+asc" + fields.map(field => "&fl[]=" + field).join("");
+      const data = await get(url);
+      if (!Array.isArray(data?.response?.docs)) throw new Error("Invalid Internet Archive listing");
+      const { docs, numFound } = data.response;
+      const items = docs.slice(0, 24).flatMap((row: unknown): SourceBook[] => {
+        if (!object(row) || !identifier(row.identifier) || !openText(row) || typeof row.title !== "string" || !row.title.trim()) return [];
+        if (!(row.format === "EPUB" || (Array.isArray(row.format) && row.format.includes("EPUB")))) return [];
+        const creator = Array.isArray(row.creator) ? row.creator.filter(v => typeof v === "string").join(", ") : row.creator;
+        return [{ key: row.identifier, title: row.title.trim().slice(0, 300),
+          author: typeof creator === "string" && creator ? creator.slice(0, 300) : "Unknown author",
+          url: "https://archive.org/details/" + row.identifier, cover: "https://archive.org/services/img/" + row.identifier }];
+      });
+      return { items, nextPage: Number.isSafeInteger(numFound) && page * 24 < numFound ? page + 1 : null };
+    });
+  };
   return {
     id: "archive", label: "Internet Archive", kind: "epub", hosts,
-    feed: async query => {
-      const topic = query.trim().slice(0, 80).replace(/["\\\x00-\x1f]/g, " ").trim();
-      return cached(cache, 16, topic, 300_000, async () => {
-        const q = filters.join(" AND ") + (topic ? ' AND title:"' + topic + '"' : "");
-        const url = "https://archive.org/advancedsearch.php?q=" + encodeURIComponent(q) +
-          "&rows=24&output=json&sort[]=downloads+desc" + fields.map(field => "&fl[]=" + field).join("");
-        const data = await get(url);
-        if (!Array.isArray(data?.response?.docs)) throw new Error("Invalid Internet Archive listing");
-        return data.response.docs.slice(0, 24).flatMap((row: unknown): SourceBook[] => {
-          if (!object(row) || !identifier(row.identifier) || !openText(row) || typeof row.title !== "string" || !row.title.trim()) return [];
-          if (!(row.format === "EPUB" || (Array.isArray(row.format) && row.format.includes("EPUB")))) return [];
-          const creator = Array.isArray(row.creator) ? row.creator.filter(v => typeof v === "string").join(", ") : row.creator;
-          return [{ key: row.identifier, title: row.title.trim().slice(0, 300),
-            author: typeof creator === "string" && creator ? creator.slice(0, 300) : "Unknown author",
-            url: "https://archive.org/details/" + row.identifier }];
-        });
-      });
-    },
+    feed: async query => (await feedPage(query, 1)).items,
+    feedPage,
     allowDownloadRedirect: (initial, target) => {
       if (initial.hostname !== "archive.org" || !/^dn\d{6}\.ca\.archive\.org$/.test(target.hostname)) return false;
       const file = /^\/download\/([^/]+\/[^/]+\.epub)$/i.exec(initial.pathname);
