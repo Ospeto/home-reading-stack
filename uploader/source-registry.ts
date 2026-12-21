@@ -12,12 +12,18 @@ export interface SourceBook {
   cover?: string;
 }
 
+export interface SourcePage {
+  items: SourceBook[];
+  nextPage: number | null;
+}
+
 export interface Source {
   id: string;
   label: string;
   kind: SourceKind;
   hosts: string[];
   feed?: (query: string) => Promise<SourceBook[]>;
+  feedPage?: (query: string, page: number) => Promise<SourcePage>;
   resolve?: (key: string) => Promise<string>;
   allowDownloadRedirect?: (initial: URL, target: URL) => boolean;
 }
@@ -44,6 +50,7 @@ function normalizeSource(id: string, value: unknown): Source | null {
     if (!hosts.includes(normalized)) hosts.push(normalized);
   }
   if (raw.feed !== undefined && typeof raw.feed !== "function") return null;
+  if (raw.feedPage !== undefined && typeof raw.feedPage !== "function") return null;
   if (raw.resolve !== undefined && typeof raw.resolve !== "function") return null;
   return {
     id,
@@ -51,6 +58,7 @@ function normalizeSource(id: string, value: unknown): Source | null {
     kind: raw.kind as SourceKind,
     hosts,
     ...(raw.feed ? { feed: raw.feed as Source["feed"] } : {}),
+    ...(raw.feedPage ? { feedPage: raw.feedPage as Source["feedPage"] } : {}),
     ...(raw.resolve ? { resolve: raw.resolve as Source["resolve"] } : {}),
     ...(typeof raw.allowDownloadRedirect === "function"
       ? { allowDownloadRedirect: raw.allowDownloadRedirect as Source["allowDownloadRedirect"] } : {}),

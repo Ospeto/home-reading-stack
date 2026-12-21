@@ -89,6 +89,8 @@ The web app opens on **Bookshelf**. Switch to **Discover** to search external ca
 
 Choose a source and enter a query. Switching sources keeps the query and searches only the selected catalog. Discover remembers the last enabled choice. Otherwise it starts with Standard Ebooks if available, then the first enabled source. When a provider fails, keep the search and retry that provider. **Find EPUB** is a separate search across eligible providers.
 
+Choose **Load More** below a catalog or search to append the next page. Existing cards keep their import status. If a page fails, **Retry** requests the same page after any countdown. The button disappears at the end. Switching sources or changing the query starts a new list. Gutenberg and Internet Archive cards use official covers when available and a title jacket if the image fails.
+
 Discover is driven by the `uploader/sources/` registry (`sources.json` enables sources in order;
 default: `elscione, lnori, standardebooks, gutenberg, openlibrary, archive`). The server and bot read
 the same enabled list on startup and expose `GET /api/sources` (no remote calls) plus per-source

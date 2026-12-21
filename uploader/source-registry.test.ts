@@ -189,6 +189,78 @@ describe("source routes", () => {
     expect(G.__sourceFeedCalls).toEqual([]);
   });
 
+  describe("catalog pagination", () => {
+    const request = (params: string, id = "alpha") => handleRequest(
+      new Request("http://127.0.0.1:8086/api/sources/" + id + "/feed?" + params), localServer,
+    );
+
+    async function setup() {
+      G.__sourceFeedCalls = [];
+      const adapter = (id: string) => `export default {
+        ...${JSON.stringify(fixtureSource(id, "discovery", [id + ".example"]))}, feed: async () => { throw Error("wrong feed"); },
+        feedPage: async (q, page) => {
+          globalThis.__sourceFeedCalls.push(["${id}", q, page]);
+          const url = "https://${id}.example/books/" + page;
+          const book = { key: String(page), title: q || "Browse", author: "A", url, cover: url + ".jpg" };
+          const items = [{ ...book, url: "https://foreign.example/" }, book, book];
+          if (q === "oversized") return { items: Array.from({ length: 25 }, (_, i) => ({ ...book, key: String(i) })), nextPage: 2 };
+          if (q === "bad") return { items, nextPage: "https://foreign.example/" };
+          if (q === "jump") return { items, nextPage: page + 2 };
+          return { items: page === 2 ? items.slice(0, 1) : items, nextPage: page === 3 ? null : page + 1 };
+        },
+      };`;
+      await reloadSourceRegistry(codeFixtureRoot(["alpha", "beta", "legacy", "broken"], {
+        alpha: adapter("alpha"), beta: adapter("beta"),
+        legacy: feedSource("legacy", ["legacy.example"], "return [];"),
+        broken: 'export default { id: "broken", label: "Bad", kind: "epub", hosts: ["broken.example"], feedPage: 42 };',
+      }));
+    }
+
+    it("preserves normalized covers, short and empty pages, terminal results and independent caches", async () => {
+      await setup();
+      const first = await (await request("q=%20space%20")).json() as any;
+      expect(first).toEqual({ items: [{ key: "1", title: "space", author: "A", url: "https://alpha.example/books/1", cover: "https://alpha.example/books/1.jpg" }], nextPage: 2 });
+      expect(await (await request("q=space&page=2")).json()).toEqual({ items: [], nextPage: 3 });
+      expect(await (await request("q=space&page=1")).json()).toEqual(first);
+      expect(await (await request("page=2&q=space")).json()).toEqual({ items: [], nextPage: 3 });
+      const last = await (await request("page=3&q=space")).json() as any;
+      expect(last.items[0].key).toBe("3");
+      expect(last.nextPage).toBeNull();
+      await request("q=space", "beta");
+      await request("page=1");
+      expect(G.__sourceFeedCalls).toEqual([["alpha", "space", 1], ["alpha", "space", 2], ["alpha", "space", 3], ["beta", "space", 1], ["alpha", "", 1]]);
+    });
+
+    it("rejects invalid or repeated page parameters before upstream work", async () => {
+      await setup();
+      for (const page of ["", "0", "-1", "1.5", "1e2", "0x10", "%202", "%2B2", "10001", "1&page=2"]) {
+        expect((await request("page=" + page)).status).toBe(400);
+      }
+      expect(G.__sourceFeedCalls).toEqual([]);
+      const limit = await (await request("page=10000")).json() as any;
+      expect(limit.items[0].key).toBe("10000");
+      expect(limit.nextPage).toBeNull();
+    });
+
+    it("rejects oversized pages without silently skipping books and accepts synchronous legacy feeds", async () => {
+      await setup();
+      expect((await request("q=oversized")).status).toBe(502);
+      await reloadSourceRegistry(codeFixtureRoot(["legacy"], {
+        legacy: 'export default { id: "legacy", label: "Old", kind: "epub", hosts: ["legacy.example"], feed: () => [] };',
+      }));
+      expect(await (await request("page=1", "legacy")).json()).toEqual({ items: [] });
+    });
+
+    it("rejects invalid continuations and preserves legacy first-page shape", async () => {
+      await setup();
+      expect(getSource("broken")).toBeUndefined();
+      expect((await request("q=jump")).status).toBe(502);
+      expect((await request("q=bad")).status).toBe(502);
+      expect(await (await request("", "legacy")).json()).toEqual({ items: [] });
+      expect((await request("page=2", "legacy")).status).toBe(400);
+    });
+  });
+
   it("returns a bounded feed, validates item URLs, and serves repeated queries from cache", async () => {
     G.__sourceFeedCalls = [];
     const books = "Array.from({ length: 30 }, (_, i) => ({ key: 'k' + i, title: 'Book ' + i, author: 'Author', url: 'https://alpha.example/book/' + i, cover: 'https://alpha.example/cover/' + i + '.jpg' }))";
