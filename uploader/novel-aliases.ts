@@ -199,15 +199,28 @@ for (const cluster of KNOWN_LIGHT_NOVEL_ALIAS_CLUSTERS) {
 export function seriesEligibility(seriesTitle: string) {
   const series = normalizeTitleForMatch(seriesTitle);
   const names = new Set([series, ...(aliasLookupMap.get(series) ?? [])]);
+  const namespace = /\b(?:year|season|part|pt)\s*(?:\d+|[ivx]+)\b/;
+  const scope = series.match(namespace);
+  if (scope) {
+    const base = series.slice(0, scope.index).trim();
+    const suffix = series.slice(scope.index);
+    for (const alias of aliasLookupMap.get(base) ?? []) names.add(alias + " " + suffix);
+  }
   return (label: string, sourceSeries?: string) => {
     if (sourceSeries && !names.has(normalizeTitleForMatch(sourceSeries))) return false;
     const text = label.replace(/\.epub$/i, "").replace(/[-_–—]/g, " ");
-    let marker = text.search(/(?:\b(?:vol(?:ume)?|book|bk|v|part|pt|year|season)\.?\s*(?:\d|[ivx]+\b)|#\s*\d)/i);
+    let marker = text.search(/(?:\b(?:vol(?:ume)?|book|bk|v)\.?\s*(?:\d|[ivx]+\b)|#\s*\d)/i);
     if (marker < 0 && /\.epub$/i.test(label)) {
       marker = label.search(/(?:\s+-\s*\d+(?:\.\d+)?(?:\s|-)|\b\d+(?:\.\d+)?\.epub$)/i);
     }
     const prefix = normalizeTitleForMatch(marker < 0 ? text : text.slice(0, marker));
     if (!prefix || names.has(prefix)) return true;
+    const local = prefix.match(namespace);
+    if (local) {
+      const base = prefix.slice(0, local.index).trim();
+      if (scope) return !base && prefix === scope[0];
+      return !base || names.has(base);
+    }
     if (marker >= 0) return /^\d+$/.test(prefix);
     return !aliasLookupMap.has(prefix) && !DISTINCT_SPINOFF_MARKERS.some(re => re.test(prefix) && !re.test(series));
   };

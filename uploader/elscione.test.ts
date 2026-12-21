@@ -1031,19 +1031,18 @@ describe("Elscione Light Novel Ingestion Module", () => {
     }
 
     for (const source of ["elscione", "lnori"] as const) {
-      it(source + " mixed folder excludes foreign series from Discover and transfers", async () => {
-        const { resolveSourceInventory } = await import("./discover");
-        const labels = ["DanMachi Volume 1", "Other Saga Volume 2", "DanMachi Sword Oratoria Volume 3"];
-        const url = source === "lnori" ? "https://lnori.com/series/987/danmachi" : folder;
+      async function inspectFolder(series: string, labels: string[], genericSecond = false) {
+        const { resolveSourceInventory, getCachedSourceInventory, clearSourceInventoryCache } = await import("./discover");
+        const url = source === "lnori" ? "https://lnori.com/series/987/sample" : folder.replace("DanMachi", encodeURIComponent(series));
         const epub = createSyntheticEpub();
         const transfers: string[] = [];
         const fetch = async (target: string, init?: RequestInit) => {
           if (init?.method === "POST") return Response.json({ items: labels.map(name => ({ href: name + ".epub" })) });
-          if (target.includes("/series/")) return new Response("<title>DanMachi</title>" + labels.map((name, i) =>
+          if (target.includes("/series/")) return new Response("<title>" + series + "</title>" + labels.map((name, i) =>
             '<a href="/book/' + (101 + i) + '/' + name.toLowerCase().replaceAll(" ", i === 1 ? "%20" : "-") + '">Book</a>').join(""));
           if (target.includes("/book/")) {
             const id = Number(target.split("/")[4]);
-            const name = id === 102 ? "Volume 2" : labels[id - 101];
+            const name = genericSecond && id === 102 ? "Volume 2" : labels[id - 101];
             return new Response('<script id="app-data" type="application/ld+json">' + JSON.stringify({ name, additionalProperty: [
               { name: "book_id", value: String(id) }, { name: "epub_filename", value: name + ".epub" },
             ] }) + '</script>');
@@ -1052,14 +1051,44 @@ describe("Elscione Light Novel Ingestion Module", () => {
           transfers.push(decodeURIComponent(new URL(target).pathname.split("/").pop()!));
           return new Response(epub);
         };
-        const inventory = await resolveSourceInventory(url, source, { fetch });
+        clearSourceInventoryCache();
+        const cacheDb = new Database(":memory:");
+        const inventory = await resolveSourceInventory(url, source, { fetch, cacheDb });
+        clearSourceInventoryCache();
+        const cached = getCachedSourceInventory(url, { cacheDb });
+        cacheDb.close();
+        clearSourceInventoryCache();
         const ingest = source === "lnori" ? ingestLnoriSeries : ingestElscioneSeries;
         const result = await ingest(url, undefined, {
           fetch, isVolumeInLibrary: () => false, fetchOnlineSynopsis: async () => null,
           spawnSync: () => ({ status: 0, stdout: "Added book ids: 42" }), sleep: async () => {},
         });
-        expect([inventory.volumes, result.volumes, transfers]).toEqual([[1], [1], ["DanMachi Volume 1.epub"]]);
+        return [inventory.volumes, cached?.volumes, result.volumes, transfers];
+      }
+
+      it(source + " mixed folder excludes foreign series from Discover and transfers", async () => {
+        const labels = ["DanMachi Volume 1", "Other Saga Volume 2", "DanMachi Sword Oratoria Volume 3"];
+        expect(await inspectFolder("DanMachi", labels, true)).toEqual([[1], [1], [1], ["DanMachi Volume 1.epub"]]);
       });
+
+      it(source + " explicit series namespace retains aliases and generic volume names", async () => {
+        const wanted = ["Youkoso Jitsuryoku Shijou Shugi no Kyoushitsu e Year 2 Volume 1", "Volume 2"];
+        const labels = [...wanted, "Youkoso Jitsuryoku Shijou Shugi no Kyoushitsu e Year 1 Volume 3"];
+        expect(await inspectFolder("Classroom of the Elite - Year 2", labels)).toEqual([
+          [1, 2], [1, 2], [1, 2], wanted.map(name => name + ".epub"),
+        ]);
+      });
+
+      for (const namespace of ["Year", "Season", "Part"]) {
+        it(source + " explicit series namespace " + namespace + " matches only the requested series", async () => {
+          const base = namespace === "Year" ? "Classroom of the Elite" : "Northwind";
+          const series = base + " - " + namespace + " 2";
+          const wanted = [series + " Volume 1", series + " Volume 2"];
+          const labels = [...wanted, base + " - " + namespace + " 1 Volume 3", "Eastwind " + namespace + " 2 Volume 4",
+            namespace + " 1 Volume 5", series + " Extra Volume 6"];
+          expect(await inspectFolder(series, labels)).toEqual([[1, 2], [1, 2], [1, 2], wanted.map(name => name + ".epub")]);
+        });
+      }
     }
 
     it("mixed folder preserves generic numbers and aliases while rejecting foreign trailing numbers", async () => {
