@@ -12046,14 +12046,14 @@ print("ota_progress_ok=" .. tostring(
 `);
 
 describe("plugin v1.15.0 ownership ledger, failing-volume reporting, and one bounded download retry", () => {
-  it("packages lighthouse_indexer, lighthouse_sync, lighthouse_queue, and lighthouse_ownership with version 1.18.0", () => {
-    expect(KOPLUGIN_VERSION).toBe("1.18.0");
+  it("packages lighthouse_indexer, lighthouse_sync, lighthouse_queue, and lighthouse_ownership with version 1.19.0", () => {
+    expect(KOPLUGIN_VERSION).toBe("1.19.0");
     const { settings, entryNames } = generateKoplugin({
       baseUrl: "http://192.168.31.15:8086",
       apiKey: "v114-test-key",
       generatedAt: "2026-11-24T12:45:00.000Z",
     });
-    expect(settings.pluginVersion).toBe("1.18.0");
+    expect(settings.pluginVersion).toBe("1.19.0");
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_indexer.lua`);
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_sync.lua`);
     expect(entryNames).toContain(`${KOPLUGIN_DIR_NAME}/lighthouse_queue.lua`);
@@ -13975,13 +13975,13 @@ end
 print("OK")
 `;
 
-describe("plugin v1.18.0 active-reading awareness", () => {
-  it("bumps plugin version consistently to 1.18.0 across _meta.lua, lighthouse_config.lua, and KOPLUGIN_VERSION", () => {
+describe("plugin v1.19.0 active-reading awareness", () => {
+  it("bumps plugin version consistently to 1.19.0 across _meta.lua, lighthouse_config.lua, and KOPLUGIN_VERSION", () => {
     const metaLua = fs.readFileSync(path.join(KOPLUGIN_TEMPLATE_DIR, "_meta.lua"), "utf8");
     const configLua = fs.readFileSync(path.join(KOPLUGIN_TEMPLATE_DIR, "lighthouse_config.lua"), "utf8");
-    expect(KOPLUGIN_VERSION).toBe("1.18.0");
-    expect(metaLua).toContain('version = "1.18.0"');
-    expect(configLua).toContain('plugin_version = "1.18.0"');
+    expect(KOPLUGIN_VERSION).toBe("1.19.0");
+    expect(metaLua).toContain('version = "1.19.0"');
+    expect(configLua).toContain('plugin_version = "1.19.0"');
   });
 
   it("updates single open/closed book without full .sdr rescan, enforces live > sdr > kosync precedence, and renders Series rows cleanly on K5/PW3/PW5SE", () => {
