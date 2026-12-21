@@ -76,6 +76,28 @@ LightHouse operates **LAN-first** directly over your home Wi-Fi (`192.168.31.15`
 
 ---
 
+## 🔎 Discover Sources (On-Demand Public Catalogs)
+
+Discover is driven by the `uploader/sources/` registry (`sources.json` enables sources in order;
+default: `elscione, lnori, standardebooks, gutenberg, openlibrary, archive`). The server and bot read
+the same enabled list on startup and expose `GET /api/sources` (no remote calls) plus per-source
+`GET /api/sources/<id>/feed?q=...` and explicit `POST /api/sources/<id>/import` with `{ "key": "..." }`.
+Disabled or unknown IDs return 404 and are excluded before any external call; unknown jobs never map
+back to Lnori. Re-enabling a source requires restoring its entry in `sources.json` and restarting.
+
+- **Novel sources:** Elsci.one and Lnori keep the existing Trending / New Releases / All tabs,
+  ownership badges, volume detail, duplicate protection, progress and cancel flow.
+- **Public EPUB catalogs:** Standard Ebooks, Project Gutenberg OPDS (article-level declared EPUB
+  links) and Internet Archive (explicit open-license rights only, `access-restricted-item` excluded)
+  open only on demand, show Details and an explicit Import button, and reuse existing EPUB validation
+  and duplicate handling. Internet Archive re-checks item rights before importing.
+- **Discovery:** Open Library supplies trending/search results as public detail links only; no
+  lending or download action is offered.
+- **UI:** Source selection, loading, empty and retry states are dynamic in Discover. Untrusted
+  titles/authors/URLs are rendered via the existing escaping helpers; Open Library has no import
+  button. The Connection Guide includes a Discover Sources tab. No background crawls or SDK exist;
+  use the built-in guide for the API examples and configure via trusted local adapter files + restart.
+
 ## ⚡ Unified Control CLI (`bin/lighthouse`)
 
 LightHouse includes a portable management CLI (`bin/lighthouse`) for service lifecycle, health diagnostics, automated daemon installation, and hot database backup/restore.

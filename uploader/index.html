@@ -2409,8 +2409,10 @@
             <div id="discoverScopeControl" class="edge-fade-scope flex items-center gap-1 bg-zinc-950/80 border border-white/10 rounded-full p-1 text-xs max-w-full overflow-x-auto no-scrollbar" role="group" aria-label="Discover source and library status filters">
               <span class="hidden sm:inline pl-1.5 pr-0.5 text-[10px] font-semibold text-zinc-500 shrink-0">Source</span>
               <button onclick="setDiscoverSourceFilter('all')" id="discoverSource-all" aria-pressed="true" class="px-2.5 py-1 rounded-full bg-white/15 text-white font-semibold transition-all cursor-pointer active:scale-[0.96] shrink-0">All</button>
-              <button onclick="setDiscoverSourceFilter('lnori')" id="discoverSource-lnori" aria-pressed="false" class="px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0">Lnori</button>
-              <button onclick="setDiscoverSourceFilter('elscione')" id="discoverSource-elscione" aria-pressed="false" class="px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0">Elsci.one</button>
+              <span id="discoverSourceControls" class="inline-flex items-center gap-1 shrink-0">
+                <button onclick="setDiscoverSourceFilter('lnori')" id="discoverSource-lnori" aria-pressed="false" class="px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0">Lnori</button>
+                <button onclick="setDiscoverSourceFilter('elscione')" id="discoverSource-elscione" aria-pressed="false" class="px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0">Elsci.one</button>
+              </span>
               <span class="hidden sm:block w-px h-4 bg-white/10 mx-0.5 shrink-0" aria-hidden="true"></span>
               <span class="hidden sm:inline pl-1 pr-0.5 text-[10px] font-semibold text-zinc-500 shrink-0">Library</span>
               <button onclick="setDiscoverStatusFilter('all')" id="discoverStatus-all" aria-pressed="true" class="px-2.5 py-1 rounded-full bg-white/15 text-white font-semibold transition-all cursor-pointer active:scale-[0.96] shrink-0">All</button>
@@ -2447,6 +2449,12 @@
               <span id="discoverFilterActiveBadge" class="hidden min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold bg-amber-400/30 text-amber-200 border border-amber-400/40 items-center justify-center font-mono leading-none">0</span>
             </button>
           </div>
+        </div>
+
+        <!-- Dynamic on-demand public source feed (EPUB & discovery catalogs) -->
+        <div id="sourceFeedPanel" class="hidden w-full space-y-2">
+          <div id="sourceFeedState" class="text-[11px] text-zinc-400" role="status"></div>
+          <div id="sourceFeedGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 w-full"></div>
         </div>
 
         <!-- Discover Card Grid -->
@@ -3266,6 +3274,9 @@
         </button>
         <button id="guide-tab-apikeys" onclick="setGuideTab('apikeys')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900/80 text-zinc-400 hover:text-zinc-200 border border-zinc-800/80 cursor-pointer transition-all shrink-0">
           API Keys
+        </button>
+        <button id="guide-tab-sources" onclick="setGuideTab('sources')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900/80 text-zinc-400 hover:text-zinc-200 border border-zinc-800/80 cursor-pointer transition-all shrink-0">
+          Discover Sources
         </button>
         <button id="guide-tab-all" onclick="setGuideTab('all')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900/80 text-zinc-400 hover:text-zinc-200 border border-zinc-800/80 cursor-pointer transition-all shrink-0">
           All Endpoints
@@ -4206,6 +4217,32 @@
           </div>
           <div class="text-[11px] text-zinc-400 pt-1.5">• <strong>Scheduler Status:</strong> <code class="text-zinc-200">bin/lighthouse status</code> reports LaunchAgent state accurately as Loaded (Idle), Disabled, or Missing plist without mistaking idle scheduled agents for dead processes.</div>
         </div>
+      </div>
+
+      <!-- SECTION: DISCOVER SOURCES -->
+      <div id="guide-sources" class="hidden space-y-3 pt-1">
+        <div class="flex items-center justify-between">
+          <h4 class="text-xs font-bold uppercase tracking-wider text-amber-400 flex items-center gap-1.5">
+            <span>Discover Sources (On-Demand Public Catalogs)</span>
+          </h4>
+          <span class="text-[10px] px-2 py-0.5 rounded font-mono bg-amber-500/15 text-amber-200 border border-amber-400/30">sources.json</span>
+        </div>
+        <p class="text-xs text-zinc-300 leading-relaxed">
+          Discover is driven by the backend registry. Enabled sources only are listed in the Source control:
+          Elsci.one and Lnori (novels) plus Standard Ebooks, Project Gutenberg OPDS, Open Library (discovery links),
+          and Internet Archive (open-license EPUBs). Open Library cards only open the public details page; EPUB
+          cards offer Details and an explicit Import button. Core novels feeds, ownership badges and existing
+          Light Novel tabs remain unchanged.
+        </p>
+        <div class="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2 text-xs text-zinc-300">
+          <div class="bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-nowrap">GET /api/sources</div>
+          <div class="text-[11px] text-zinc-400">Returns enabled source metadata only — no remote calls. Empty <code class="text-zinc-200">enabled</code> disables all sources.</div>
+          <div class="bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 font-mono text-[11px] text-amber-200 overflow-x-auto whitespace-nowrap">GET /api/sources/&lt;id&gt;/feed?q=...</div>
+          <div class="text-[11px] text-zinc-400">Loads one selected public catalog on demand; no background crawl. Disabled/unknown ids return 404.</div>
+          <div class="bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 font-mono text-[11px] text-sky-200 overflow-x-auto whitespace-nowrap">POST /api/sources/&lt;id&gt;/import { "key": "..." }</div>
+          <div class="text-[11px] text-zinc-400">Explicit import for validated EPUB sources only. Authentication and duplicate handling reuse the uploader.</div>
+        </div>
+        <p class="text-[11px] text-zinc-400">Configuration lives in <code class="text-zinc-200">sources.json</code>; edit and restart the server/bot to apply changes. Re-enabling a source restores its jobs under the original id.</p>
       </div>
 
       <!-- SECTION 4: ALL SERVICE ENDPOINTS REFERENCE -->
@@ -5689,6 +5726,7 @@
     async function init() {
       loadCachedData();
       syncActiveDiscoverDownloads();
+      loadDiscoverSources();
 
       const grid = document.getElementById('libraryGridView');
       if (grid && allBooks.length === 0) {
@@ -6070,7 +6108,12 @@
 
         document.getElementById('headerSearchRow')?.classList.add('hidden');
         syncActiveDiscoverDownloads();
-        loadDiscoverFeed();
+        // Do not auto-retry a failed /api/sources load when switching tabs; the visible Retry button owns that.
+        if (discoverSourcesState.sources.some(s => s.id === discoverFilter.source && s.kind !== 'novels')) {
+          loadSourceFeed(discoverFilter.source, discoverFilter.q || '');
+        } else {
+          loadDiscoverFeed();
+        }
         revealActiveCapsuleChip();
         syncEdgeFades();
       } else {
@@ -6142,7 +6185,8 @@
         btnReleases?.setAttribute('aria-selected', 'true');
       }
 
-      loadDiscoverFeed();
+      if (isActiveSourceNonNovel()) loadSourceFeed(discoverFilter.source, discoverFilter.q || '');
+      else loadDiscoverFeed();
     }
 
     function renderDiscoverGenrePills(genres) {
@@ -6265,9 +6309,11 @@
           }
         }
 
+        const novelRequestSeq = ++discoverSourcesState.feedSeq;
         const res = await fetch(`/api/discover/feed?${params.toString()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (novelRequestSeq !== discoverSourcesState.feedSeq) return;
 
         if (data.counts) {
           const tBadge = document.getElementById('discoverTrendingBadge');
@@ -6327,6 +6373,217 @@
         const pagEl = document.getElementById('discoverPagination');
         if (pagEl) pagEl.classList.add('hidden');
       }
+    }
+
+
+    // Dynamic Discover sources: on-demand public catalogs only. Novel sources reuse the
+    // existing Discover feed/modal; EPUB sources render their own isolated feed panel.
+    const discoverSourcesState = { loaded: false, sources: [], requestSeq: 0, feedSeq: 0, activeFeedId: '', loading: false };
+    const discoverSourceLabels = { lnori: 'Lnori', elscione: 'Elsci.one' };
+    let sourceFeedCache = {};
+
+    function isNovelSourceEntry(source) {
+      return source && source.kind === 'novels';
+    }
+
+    function activeNovelSourceFilter() {
+      const selected = discoverFilter.source;
+      const source = discoverSourcesState.sources.find(s => s.id === selected);
+      return source && source.kind === 'novels' ? selected : 'all';
+    }
+
+    async function loadDiscoverSources() {
+      const container = document.getElementById('discoverSourceControls');
+      if (!container) return;
+      if (discoverSourcesState.loading) return;
+      discoverSourcesState.loading = true;
+      const seq = ++discoverSourcesState.requestSeq;
+      try {
+        const res = await fetch('/api/sources', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (seq !== discoverSourcesState.requestSeq) return;
+        discoverSourcesState.loading = false;
+        discoverSourcesState.sources = Array.isArray(data.sources) ? data.sources.filter(s => s && typeof s.id === 'string' && /^[a-z0-9_-]+$/.test(s.id)) : [];
+        discoverSourcesState.loaded = true;
+        renderDiscoverSourceControls();
+        if (!discoverSourcesState.sources.some(s => s.id === discoverFilter.source) && discoverFilter.source !== 'all') {
+          await setDiscoverSourceFilter('all');
+        } else if (discoverSourcesState.sources.some(s => s.id === discoverFilter.source)) {
+          paintSegmentedGroup('discoverSource', ['all', ...discoverSourcesState.sources.map(s => s.id)], discoverFilter.source);
+        }
+      } catch (err) {
+        console.error('Failed to load Discover sources:', err);
+        if (seq !== discoverSourcesState.requestSeq) return;
+        discoverSourcesState.loading = false;
+        // Do not invent enabled sources when the registry fails. Keep the loaded flag false
+        // so retrying the source list fetch stays possible; show neither disabled choices
+        // nor guesswork, only one retry control. The existing feed remains usable.
+        discoverSourcesState.loaded = false;
+        discoverSourcesState.sources = [];
+        if (container.querySelector('#discoverSourceRetry')) return;
+        container.querySelectorAll('button').forEach(btn => btn.remove());
+        const retry = document.createElement('button');
+        retry.type = 'button';
+        retry.id = 'discoverSourceRetry';
+        retry.className = 'px-2.5 py-1 rounded-full text-amber-200 border border-amber-400/30 bg-amber-500/15 hover:bg-white/10 transition-all cursor-pointer active:scale-[0.96] shrink-0 whitespace-nowrap';
+        retry.textContent = 'Retry sources';
+        retry.addEventListener('click', () => loadDiscoverSources());
+        container.appendChild(retry);
+        const allBtn = document.getElementById('discoverSource-all');
+        if (allBtn) allBtn.setAttribute('aria-pressed', 'true');
+      }
+    }
+
+    function activeNovelSourceFilterIsValid() {
+      if (discoverFilter.source === 'all') return true;
+      const source = discoverSourcesState.sources.find(s => s.id === discoverFilter.source);
+      return Boolean(source && source.kind === 'novels');
+    }
+
+    function renderDiscoverSourceControls() {
+      const container = document.getElementById('discoverSourceControls');
+      if (!container) return;
+      const allSources = discoverSourcesState.sources;
+      const active = discoverFilter.source || 'all';
+      if (!allSources.length) {
+        // Registry failed: leave only the catch-path retry control; no invented or disabled sources.
+        container.querySelectorAll('button').forEach(btn => { if (btn.id !== 'discoverSourceRetry') btn.remove(); });
+        const allBtn = document.getElementById('discoverSource-all');
+        if (allBtn) allBtn.setAttribute('aria-pressed', 'true');
+        return;
+      }
+      const allHtml = allSources.map(source => {
+        const label = escapeHtml(source.label || discoverSourceLabels[source.id] || source.id);
+        const kind = escapeHtml(source.kind || 'epub');
+        const pressed = active === source.id ? 'true' : 'false';
+        if (active === source.id) {
+          return '<button onclick="setDiscoverSourceFilter(\'' + escapeHtml(source.id) + '\')" id="discoverSource-' + escapeHtml(source.id) + '" data-source-kind="' + kind + '" aria-pressed="' + pressed + '" class="px-2.5 py-1 rounded-full transition-all cursor-pointer active:scale-[0.96] shrink-0 whitespace-nowrap bg-white/15 text-white font-semibold">' + label + '</button>';
+        }
+        return '<button onclick="setDiscoverSourceFilter(\'' + escapeHtml(source.id) + '\')" id="discoverSource-' + escapeHtml(source.id) + '" data-source-kind="' + kind + '" aria-pressed="' + pressed + '" class="px-2.5 py-1 rounded-full transition-all cursor-pointer active:scale-[0.96] shrink-0 whitespace-nowrap text-zinc-400 hover:text-white">' + label + '</button>';
+      }).join('');
+      setHtml(container, allHtml);
+      const allBtn = document.getElementById('discoverSource-all');
+      if (allBtn) {
+        allBtn.setAttribute('aria-pressed', active === 'all' ? 'true' : 'false');
+        allBtn.className = active === 'all'
+          ? 'px-2.5 py-1 rounded-full bg-white/15 text-white font-semibold transition-all cursor-pointer active:scale-[0.96] shrink-0'
+          : 'px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0';
+      }
+    }
+
+    function sourceFeedLabelById(id) {
+      const source = discoverSourcesState.sources.find(s => s.id === id);
+      return source ? (source.label || id) : id;
+    }
+
+    async function loadSourceFeed(sourceId, query = '') {
+      const panel = document.getElementById('sourceFeedPanel');
+      const grid = document.getElementById('sourceFeedGrid');
+      const stateEl = document.getElementById('sourceFeedState');
+      if (!panel || !grid) return;
+      const seq = ++discoverSourcesState.feedSeq;
+      discoverSourcesState.activeFeedId = sourceId;
+      panel.classList.remove('hidden');
+      document.getElementById('discoverGrid')?.classList.add('hidden');
+      document.getElementById('discoverEmptyState')?.classList.add('hidden');
+      document.getElementById('discoverPagination')?.classList.add('hidden');
+      if (stateEl) stateEl.textContent = 'Loading ' + sourceFeedLabelById(sourceId) + '…';
+      setHtml(grid, '<div class="col-span-full text-xs text-zinc-400 py-6">Loading catalog…</div>');
+      const params = new URLSearchParams();
+      if (query && query.trim()) params.set('q', query.trim());
+      const cacheKey = sourceId + ':' + params.toString();
+      try {
+        const res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/feed?' + params.toString(), { cache: 'no-store' });
+        if (seq !== discoverSourcesState.feedSeq) return;
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (seq !== discoverSourcesState.feedSeq) return;
+        const items = Array.isArray(data.items) ? data.items.filter(item => item && typeof item.key === 'string' && typeof item.url === 'string' && /^https:\/\//i.test(item.url)) : [];
+        sourceFeedCache[cacheKey] = items;
+        renderSourceFeedCards(items, sourceId);
+      } catch (err) {
+        if (seq !== discoverSourcesState.feedSeq) return;
+        if (stateEl) stateEl.textContent = 'Could not load ' + sourceFeedLabelById(sourceId);
+        setHtml(grid, '<div class="col-span-full text-center py-6 px-4 ui-card rounded-xl text-xs space-y-2"><div class="text-rose-400 font-bold">Failed to load source catalog (' + escapeHtml(formatCleanErrorMessage(err.message)) + ')</div><div class="text-zinc-500 text-[11px]">Check connection or retry.</div><button onclick="loadSourceFeed(\'' + escapeHtml(sourceId) + '\', (document.getElementById(\'discoverSearchInput\') || {}).value || \'\')" class="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg text-xs font-semibold mt-2 cursor-pointer active:scale-[0.96]">Retry</button></div>');
+      }
+    }
+
+    function renderSourceFeedCards(items, sourceId) {
+      const grid = document.getElementById('sourceFeedGrid');
+      const stateEl = document.getElementById('sourceFeedState');
+      if (!grid) return;
+      if (!items || items.length === 0) {
+        if (stateEl) stateEl.textContent = 'No results from ' + sourceFeedLabelById(sourceId);
+        setHtml(grid, '<div class="col-span-full text-center py-6 px-4 ui-card rounded-xl text-xs text-zinc-400">No results found. Try another query.</div>');
+        return;
+      }
+      if (stateEl) stateEl.textContent = items.length + ' result' + (items.length === 1 ? '' : 's') + ' from ' + sourceFeedLabelById(sourceId);
+      const html = items.map((item, index) => {
+        const key = escapeHtml(item.key);
+        const title = escapeHtml(item.title || 'Untitled');
+        const author = escapeHtml(item.author || 'Unknown author');
+        const url = escapeHtml(item.url);
+        const cover = typeof item.cover === 'string' && /^https:\/\//i.test(item.cover) ? '<img src="' + escapeHtml(item.cover) + '" alt="" loading="lazy" decoding="async" class="w-full aspect-[2/3] rounded-xl object-cover mb-2.5 bg-zinc-950">' : '<div class="w-full aspect-[2/3] rounded-xl mb-2.5 bg-zinc-950 flex items-center justify-center text-zinc-500 text-xs font-semibold">' + escapeHtml((item.title || '?').slice(0, 1)) + '</div>';
+        const isDiscovery = sourceFeedLabelById(sourceId) && discoverSourcesState.sources.find(s => s.id === sourceId)?.kind === 'discovery';
+        return '<div class="bg-zinc-900/50 border border-white/10 rounded-2xl p-2.5 sm:p-3 flex flex-col">' +
+          cover +
+          '<h3 class="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">' + title + '</h3>' +
+          '<div class="text-[10px] text-zinc-400 truncate pt-1">By <span class="text-zinc-300">' + author + '</span></div>' +
+          '<div class="flex items-center gap-1.5 mt-2 pt-2 border-t border-white/5">' +
+          '<a href="' + url + '" target="_blank" rel="noopener noreferrer nofollow" class="flex-1 text-center py-1.5 px-2 bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] font-semibold rounded-xl border border-white/10">' + (isDiscovery ? 'Details' : 'Open details') + '</a>' +
+          (isDiscovery ? '' : '<button type="button" id="sourceImportBtn-' + index + '" onclick="importSourceBook(\'' + escapeHtml(sourceId) + '\', \'' + key + '\', this)" class="flex-1 py-1.5 px-2 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-[11px] rounded-xl active:scale-[0.96]">Import</button>') +
+          '</div></div>';
+      }).join('');
+      setHtml(grid, html);
+    }
+
+    async function importSourceBook(sourceId, key, button) {
+      if (!sourceId || !key) return;
+      if (button) { button.disabled = true; button.textContent = 'Importing…'; }
+      try {
+        const res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ key: key }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
+        if (button) button.textContent = 'Imported';
+        showToast('Imported to your library');
+        loadBooks();
+      } catch (err) {
+        if (button) { button.disabled = false; button.textContent = 'Import'; }
+        showToast('Import failed: ' + formatCleanErrorMessage(err.message), 'error');
+      }
+    }
+
+    async function setDiscoverSourceFilter(src) {
+      try { window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
+      tgHaptic.light();
+      discoverFilter.source = src;
+      discoverFilter.page = 1;
+      const source = discoverSourcesState.sources.find(s => s.id === src);
+      // Replace the dynamic buttons first, then paint the active state on the live nodes (painting
+      // before replacement would throw away the active class, e.g. on a public source refresh).
+      renderDiscoverSourceControls();
+      paintSegmentedGroup('discoverSource', ['all', ...discoverSourcesState.sources.map(s => s.id)], src);
+      if (source && !isNovelSourceEntry(source)) {
+        await loadSourceFeed(src, discoverFilter.q || '');
+        return;
+      }
+      if (!source && src !== 'all') {
+        discoverFilter.source = 'all';
+        paintSegmentedGroup('discoverSource', ['all'], 'all');
+      }
+      discoverSourcesState.feedSeq++;
+      showDiscoverNovelGrid();
+      await loadDiscoverFeed();
+    }
+
+    function showDiscoverNovelGrid() {
+      document.getElementById('sourceFeedPanel')?.classList.add('hidden');
+      document.getElementById('discoverGrid')?.classList.remove('hidden');
     }
 
     function renderDiscoverPagination() {
@@ -6394,7 +6651,8 @@
       discoverSearchDebounceTimer = setTimeout(() => {
         discoverFilter.q = val;
         discoverFilter.page = 1;
-        loadDiscoverFeed();
+        if (isActiveSourceNonNovel()) loadSourceFeed(discoverFilter.source, val);
+        else loadDiscoverFeed();
       }, 250);
     }
 
@@ -6405,7 +6663,13 @@
       if (clearBtn) clearBtn.classList.add('hidden');
       discoverFilter.q = '';
       discoverFilter.page = 1;
-      loadDiscoverFeed();
+      if (isActiveSourceNonNovel()) loadSourceFeed(discoverFilter.source, '');
+      else loadDiscoverFeed();
+    }
+
+    function isActiveSourceNonNovel() {
+      const source = discoverSourcesState.sources.find(s => s.id === discoverFilter.source);
+      return Boolean(source && source.kind !== 'novels');
     }
 
     // One segmented control carries source and library status together, so its selection state is
@@ -6436,22 +6700,13 @@
       badge.classList.toggle('inline-flex', n > 0);
     }
 
-    function setDiscoverSourceFilter(src) {
-      try { window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
-      tgHaptic.light();
-      discoverFilter.source = src;
-      discoverFilter.page = 1;
-      paintSegmentedGroup('discoverSource', ['all', 'lnori', 'elscione'], src);
-      loadDiscoverFeed();
-    }
-
     function setDiscoverStatusFilter(st) {
       try { window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
       tgHaptic.light();
       discoverFilter.status = st;
       discoverFilter.page = 1;
       paintSegmentedGroup('discoverStatus', ['all', 'ready', 'in_library', 'incomplete'], st);
-      loadDiscoverFeed();
+      if (!isActiveSourceNonNovel()) loadDiscoverFeed();
     }
 
     function setDiscoverGenre(g) {
@@ -6469,14 +6724,16 @@
         });
       }
       updateDiscoverFilterBadge();
-      loadDiscoverFeed();
+      if (isActiveSourceNonNovel()) loadSourceFeed(discoverFilter.source, discoverFilter.q || '');
+      else loadDiscoverFeed();
     }
 
     function setDiscoverSort(val) {
       discoverFilter.sort = val;
       discoverFilter.page = 1;
       updateDiscoverFilterBadge();
-      loadDiscoverFeed();
+      if (isActiveSourceNonNovel()) loadSourceFeed(discoverFilter.source, discoverFilter.q || '');
+      else loadDiscoverFeed();
     }
 
     function resetDiscoverFilters() {
@@ -6494,6 +6751,7 @@
       clearDiscoverSearch();
       const sortSelect = document.getElementById('discoverSortSelect');
       if (sortSelect) sortSelect.value = discoverFilter.sort;
+      showDiscoverNovelGrid();
       loadDiscoverFeed();
     }
 
@@ -10161,10 +10419,12 @@
 
     function setGuideTab(tab) {
       try { tgHaptic.light(); } catch {}
+      const allGuideTabs = [...GUIDE_TAB_IDS, 'sources'];
+      const allGuideSections = { ...GUIDE_SECTION_IDS, sources: 'guide-sources' };
       const modalScroll = document.querySelector('#guideModal .overflow-y-auto');
       if (modalScroll) modalScroll.scrollTop = 0;
 
-      GUIDE_TAB_IDS.forEach(t => {
+      allGuideTabs.forEach(t => {
         const btn = document.getElementById(`guide-tab-${t}`);
         if (!btn) return;
         btn.className = t === tab
@@ -10172,7 +10432,7 @@
           : 'px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-zinc-900/80 text-zinc-400 hover:text-zinc-200 border border-zinc-800/80 cursor-pointer transition-all shrink-0';
       });
 
-      Object.entries(GUIDE_SECTION_IDS).forEach(([t, sectionId]) => {
+      Object.entries(allGuideSections).forEach(([t, sectionId]) => {
         const section = document.getElementById(sectionId);
         if (!section) return;
         section.classList.toggle('hidden', !(tab === 'all' || tab === t));

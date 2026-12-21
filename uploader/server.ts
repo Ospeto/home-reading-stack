@@ -63,6 +63,22 @@ import {
   extractEpubMetadata,
 } from "./security";
 import { getJobQueue, DurableJobQueue } from "./jobs";
+import {
+  getSource,
+  listSources,
+  enabledNovelSources,
+  type Source,
+  type SourceBook,
+} from "./source-registry";
+import {
+  downloadSourceEpub,
+  assertTrustedSourceUrl,
+  SOURCE_FEED_TIMEOUT_MS,
+  SOURCE_FEED_MAX_ITEMS,
+  SOURCE_FEED_CACHE_TTL_MS,
+  SOURCE_QUERY_MAX_LENGTH,
+  SOURCE_KEY_MAX_LENGTH,
+} from "./source-import";
 import { generateMetadataFilename, buildContentDisposition } from "./filename";
 import {
   syncObsidian,
@@ -202,6 +218,9 @@ export interface ServerDependencies {
     url: string,
     source: "elscione" | "lnori",
   ) => Promise<VerifiedSourceInventory | null> | VerifiedSourceInventory | null;
+  sourceImporter?: (source: Source, key: string) => Promise<any>;
+  sourceFeedTimeoutMs?: number;
+  sourceFeedMaxItems?: number;
 }
 
 export interface DiscoverJobProgress {
@@ -906,7 +925,7 @@ function updateDurableNovelJob(
  *
  * Returns the number of jobs restored.
  */
-export function recoverPersistedNovelQueue(): number {
+export function recoverPersistedNovelQueue(options: { schedule?: boolean } = {}): number {
   let restored = 0;
   try {
     const instance = getJobQueueInstance();
@@ -917,6 +936,9 @@ export function recoverPersistedNovelQueue(): number {
       const targetUrl = typeof payload.targetUrl === "string" ? payload.targetUrl : "";
       const runId = typeof payload.runId === "string" ? payload.runId : row.id;
       if (!targetUrl) continue;
+      const source = payload.source;
+      if (source !== "lnori" && source !== "elscione") continue;
+      if (!enabledNovelSources().includes(source)) continue;
       if (lnoriQueue.some((item) => item.id === runId)) continue;
       if (lnoriActiveRunId === runId) continue;
       if (completedLnoriJobs.has(runId)) continue;
@@ -926,7 +948,7 @@ export function recoverPersistedNovelQueue(): number {
         createdAt: typeof payload.queuedAt === "string" ? payload.queuedAt : new Date().toISOString(),
         force: Boolean(payload.force),
         jobId: typeof payload.jobId === "number" ? payload.jobId : undefined,
-        source: payload.source === "elscione" ? "elscione" : "lnori",
+        source,
         durableJobId: row.id,
       });
       restored++;
@@ -934,7 +956,7 @@ export function recoverPersistedNovelQueue(): number {
   } catch (err) {
     console.debug("[Lnori] could not recover persisted ingest queue:", err);
   }
-  if (restored > 0) {
+  if (restored > 0 && options.schedule !== false) {
     console.log(`[Lnori] Restored ${restored} queued ingest job(s) from the durable queue.`);
     scheduleLnoriDrain(50);
   }
@@ -1231,6 +1253,10 @@ export function executeLnoriIngestTask(
 ): Promise<any> {
   const isElscione = isElscioneUrl(targetUrl);
   const sourceName = isElscione ? "Elscione" : "Lnori";
+  const sourceId = isElscione ? "elscione" : "lnori";
+  if (!enabledNovelSources().includes(sourceId)) {
+    return Promise.resolve({ success: false, error: sourceName + " source is disabled" });
+  }
   const runIngest = isElscione
     ? (serverDependencies.ingestElscioneSeries ?? ingestElscioneSeries)
     : (serverDependencies.ingestLnoriSeries ?? ingestLnoriSeries);
@@ -3976,6 +4002,197 @@ function jsonResponse(data: any, status = 200, origin?: string) {
   }
 
   return new Response(JSON.stringify(data), { status, headers });
+}
+
+const SOURCE_FEED_CACHE_LIMIT = 32;
+const SOURCE_IMPORT_BODY_LIMIT = 4096;
+const sourceFeedCache = new WeakMap<Source, Map<string, { expiresAt: number; items: SourceBook[] }>>();
+
+class SourceFeedTimeoutError extends Error {}
+
+function normalizeSourceBook(source: Source, value: unknown): SourceBook | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.key !== "string" || typeof raw.title !== "string" || typeof raw.author !== "string" || typeof raw.url !== "string") return null;
+  const key = raw.key.trim();
+  const title = raw.title.trim();
+  if (!key || key.length > 512 || !title) return null;
+  let url: string;
+  try {
+    url = assertTrustedSourceUrl(source, raw.url);
+  } catch {
+    return null;
+  }
+  let cover: string | undefined;
+  if (typeof raw.cover === "string" && raw.cover.trim()) {
+    try {
+      const parsed = new URL(raw.cover.trim());
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password && (!parsed.port || parsed.port === "443")) cover = parsed.href;
+    } catch {
+      cover = undefined;
+    }
+  }
+  return {
+    key,
+    title: title.slice(0, 1024),
+    author: raw.author.trim().slice(0, 512),
+    url,
+    ...(cover ? { cover } : {}),
+  };
+}
+
+async function getSourceFeedForQuery(source: Source, query: string): Promise<SourceBook[]> {
+  const cached = sourceFeedCache.get(source)?.get(query);
+  if (cached && cached.expiresAt > Date.now()) return cached.items.map((item) => ({ ...item }));
+  const timeoutMs = Math.max(1, serverDependencies.sourceFeedTimeoutMs ?? SOURCE_FEED_TIMEOUT_MS);
+  const maxItems = Math.max(1, serverDependencies.sourceFeedMaxItems ?? SOURCE_FEED_MAX_ITEMS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const raw: unknown = await Promise.race([
+      Promise.resolve().then(() => source.feed!(query)),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new SourceFeedTimeoutError("Source feed timed out")), timeoutMs);
+      }),
+    ]);
+    if (!Array.isArray(raw)) throw new Error("Source feed returned malformed data");
+    const items: SourceBook[] = [];
+    const seen = new Set<string>();
+    for (const value of raw) {
+      if (items.length >= maxItems) break;
+      const item = normalizeSourceBook(source, value);
+      if (!item || seen.has(item.key)) continue;
+      seen.add(item.key);
+      items.push(item);
+    }
+    let perSource = sourceFeedCache.get(source);
+    if (!perSource) {
+      perSource = new Map();
+      sourceFeedCache.set(source, perSource);
+    }
+    if (perSource.size >= SOURCE_FEED_CACHE_LIMIT) {
+      const oldest = perSource.keys().next().value;
+      if (oldest !== undefined) perSource.delete(oldest);
+    }
+    perSource.set(query, { expiresAt: Date.now() + SOURCE_FEED_CACHE_TTL_MS, items: items.map((item) => ({ ...item })) });
+    return items;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+function sourceMethodNotAllowed(origin: string | undefined, allow: string): Response {
+  const response = jsonResponse({ error: "Method not allowed" }, 405, origin);
+  response.headers.set("Allow", allow);
+  return response;
+}
+
+async function handleSourceRoutes(
+  req: Request,
+  url: URL,
+  corsOrigin: string | undefined,
+): Promise<Response | null> {
+  if (url.pathname !== "/api/sources" && !url.pathname.startsWith("/api/sources/")) return null;
+  const method = req.method.toUpperCase();
+
+  if (url.pathname === "/api/sources") {
+    if (method !== "GET") return sourceMethodNotAllowed(corsOrigin, "GET");
+    return jsonResponse({
+      sources: listSources().map((source) => ({ id: source.id, label: source.label, kind: source.kind })),
+    }, 200, corsOrigin);
+  }
+
+  const match = url.pathname.match(/^\/api\/sources\/([a-z][a-z0-9-]{0,31})\/(feed|import)$/);
+  if (!match) return jsonResponse({ error: "Source not found" }, 404, corsOrigin);
+  const id = match[1];
+  const operation = match[2];
+  if (operation === "feed" && method !== "GET") return sourceMethodNotAllowed(corsOrigin, "GET");
+  if (operation === "import" && method !== "POST") return sourceMethodNotAllowed(corsOrigin, "POST");
+
+  const source = getSource(id);
+  if (!source) return jsonResponse({ error: "Source not found" }, 404, corsOrigin);
+
+  if (operation === "feed") {
+    if (typeof source.feed !== "function") {
+      return jsonResponse({ error: "This source does not support feeds" }, 400, corsOrigin);
+    }
+    const rawQuery = url.searchParams.get("q") ?? "";
+    if (rawQuery.length > SOURCE_QUERY_MAX_LENGTH) {
+      return jsonResponse({ error: "Query is too long" }, 400, corsOrigin);
+    }
+    try {
+      const items = await getSourceFeedForQuery(source, rawQuery.trim());
+      return jsonResponse({ items }, 200, corsOrigin);
+    } catch (error: any) {
+      if (error instanceof SourceFeedTimeoutError) {
+        return jsonResponse({ error: "Source feed timed out" }, 504, corsOrigin);
+      }
+      return jsonResponse({ error: sanitizeErrorMessage(error) }, 502, corsOrigin);
+    }
+  }
+
+  if (source.kind !== "epub" || typeof source.resolve !== "function") {
+    return jsonResponse({ error: "This source does not support EPUB import" }, 400, corsOrigin);
+  }
+  const contentType = (req.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+  if (contentType !== "application/json") {
+    return jsonResponse({ error: "Content-Type must be application/json" }, 415, corsOrigin);
+  }
+  const declaredLength = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declaredLength) && declaredLength > SOURCE_IMPORT_BODY_LIMIT) {
+    return jsonResponse({ error: "Request body is too large" }, 413, corsOrigin);
+  }
+  let rawBody: string;
+  try {
+    rawBody = await req.text();
+  } catch {
+    return jsonResponse({ error: "Could not read the request body" }, 400, corsOrigin);
+  }
+  if (new TextEncoder().encode(rawBody).byteLength > SOURCE_IMPORT_BODY_LIMIT) {
+    return jsonResponse({ error: "Request body is too large" }, 413, corsOrigin);
+  }
+  let body: any;
+  try {
+    body = JSON.parse(rawBody);
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400, corsOrigin);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return jsonResponse({ error: "The body must be a JSON object with only key" }, 400, corsOrigin);
+  }
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== "key") {
+    return jsonResponse({ error: "The body must contain only key" }, 400, corsOrigin);
+  }
+  const key = body.key;
+  if (
+    typeof key !== "string" ||
+    !key.trim() ||
+    key.length > SOURCE_KEY_MAX_LENGTH ||
+    /[\u0000-\u001f\u007f]/.test(key)
+  ) {
+    return jsonResponse({ error: "Invalid key" }, 400, corsOrigin);
+  }
+
+  const importer = serverDependencies.sourceImporter ?? (async (sourceValue: Source, sourceKey: string) => {
+    const prepared = await downloadSourceEpub(sourceValue, sourceKey);
+    try {
+      return await ingestBookFile(prepared.filePath, prepared.fileName);
+    } finally {
+      prepared.cleanup();
+    }
+  });
+
+  try {
+    const result = await importer(source, key);
+    if (!result || result.success !== true) {
+      return jsonResponse({ error: sanitizeErrorMessage(result?.error || "Import failed") }, 422, corsOrigin);
+    }
+    return jsonResponse({ ok: true, result }, 200, corsOrigin);
+  } catch (error: any) {
+    const message = sanitizeErrorMessage(error) || "Source import failed";
+    const status = /timed out/i.test(message) ? 504 : 502;
+    return jsonResponse({ error: message }, status, corsOrigin);
+  }
 }
 
 function etagMatchesHeader(ifNoneMatch: string | null, etag: string): boolean {
@@ -7283,6 +7500,9 @@ async function handleRequestCore(
     }
   }
 
+  const sourceRouteResponse = await handleSourceRoutes(req, url, corsOrigin);
+  if (sourceRouteResponse) return sourceRouteResponse;
+
   // API: Light Novel Discovery Ingest (Lnori & Elsci.one 1-Click Queue)
   if (url.pathname === "/api/discover/ingest" && req.method === "POST") {
     try {
@@ -7320,6 +7540,20 @@ async function handleRequestCore(
         body.title && typeof body.title === "string"
           ? stripEmojis(body.title.trim().slice(0, 256))
           : undefined;
+
+      const requestedNovelSource = typeof body.source === "string" ? body.source.toLowerCase().trim() : "";
+      const inferredNovelSource = isElscioneUrl(targetUrl) ? "elscione" : isLnoriUrl(targetUrl) ? "lnori" : "";
+      const sourceToCheck = requestedNovelSource || inferredNovelSource;
+      if (
+        (sourceToCheck === "lnori" || sourceToCheck === "elscione") &&
+        !enabledNovelSources().includes(sourceToCheck)
+      ) {
+        return jsonResponse(
+          { success: false, error: "This novel source is disabled" },
+          404,
+          corsOrigin,
+        );
+      }
 
       // Server-side atomic duplicate check: if already active or queued for this targetUrl or novelId, reuse existing job
       for (const [existingJobId, reg] of discoverJobRegistry.entries()) {
@@ -7625,6 +7859,14 @@ async function handleRequestCore(
       // Validate target URL with isLnoriUrl or isElscioneUrl
       const isElscione = isElscioneUrl(targetUrl);
       const isLnori = isLnoriUrl(targetUrl);
+      const novelSourceId = isElscione ? "elscione" : isLnori ? "lnori" : null;
+      if (novelSourceId && !enabledNovelSources().includes(novelSourceId)) {
+        return jsonResponse(
+          { success: false, error: "This novel source is disabled" },
+          404,
+          corsOrigin,
+        );
+      }
 
       if (url.pathname === "/api/elscione/ingest" && !isElscione) {
         return jsonResponse(
