@@ -1,4 +1,4 @@
-import { aliasLookupMap, normalizeTitleForMatch, KNOWN_LIGHT_NOVEL_ALIAS_CLUSTERS, DISTINCT_SPINOFF_MARKERS } from "./novel-aliases";
+import { seriesEligibility, aliasLookupMap, normalizeTitleForMatch, KNOWN_LIGHT_NOVEL_ALIAS_CLUSTERS, DISTINCT_SPINOFF_MARKERS } from "./novel-aliases";
 import fs from "node:fs";
 import crypto from "node:crypto";
 import process from "node:process";
@@ -2384,8 +2384,9 @@ async function resolveElscioneInventory(
 
   const validVolumes: number[] = [];
 
+  const eligible = seriesEligibility(manifest.seriesTitle);
   for (const v of manifest.volumes) {
-    if (!v.filename) {
+    if (!v.filename || (!manifest.isSingleVolume && !eligible(v.filename))) {
       continue;
     }
     // Resolve canonical volume from original filename, preserving multipart Bookworm info
@@ -2466,6 +2467,7 @@ async function resolveLnoriInventory(
 
   const validVolumes: number[] = [];
 
+  const eligible = seriesEligibility(manifest.seriesTitle);
   for (const p of manifest.volumePaths) {
     if (!p || typeof p !== "string") {
       continue;
@@ -2507,7 +2509,7 @@ async function resolveLnoriInventory(
       /(?:^|[-_.\s])part[-_.\s]*\d+.*?(?:volume|vol|v)[-_.\s]*\d+/i.test(slug) ||
       /(?:အတွဲ|အပိုင်း|အခန်း)\s*([၀-၉]+|\d+(?:\.\d+)?)/.test(slug);
 
-    if (!hasExplicitPattern) {
+    if (!hasExplicitPattern || (manifest.type === "series" && !eligible(slug))) {
       continue;
     }
 

@@ -13,6 +13,7 @@ export function normalizeTitleForMatch(title: string): string {
 }
 
 export const KNOWN_LIGHT_NOVEL_ALIAS_CLUSTERS: string[][] = [
+  ["bookworm", "ascendance of a bookworm"],
   // DanMachi (Mainline)
   [
     "danmachi",
@@ -193,6 +194,23 @@ for (const cluster of KNOWN_LIGHT_NOVEL_ALIAS_CLUSTERS) {
     const others = normCluster.filter((x) => x !== item);
     aliasLookupMap.set(item, Array.from(new Set([...existing, ...others])));
   }
+}
+
+export function seriesEligibility(seriesTitle: string) {
+  const series = normalizeTitleForMatch(seriesTitle);
+  const names = new Set([series, ...(aliasLookupMap.get(series) ?? [])]);
+  return (label: string, sourceSeries?: string) => {
+    if (sourceSeries && !names.has(normalizeTitleForMatch(sourceSeries))) return false;
+    const text = label.replace(/\.epub$/i, "").replace(/[-_–—]/g, " ");
+    let marker = text.search(/(?:\b(?:vol(?:ume)?|book|bk|v|part|pt|year|season)\.?\s*(?:\d|[ivx]+\b)|#\s*\d)/i);
+    if (marker < 0 && /\.epub$/i.test(label)) {
+      marker = label.search(/(?:\s+-\s*\d+(?:\.\d+)?(?:\s|-)|\b\d+(?:\.\d+)?\.epub$)/i);
+    }
+    const prefix = normalizeTitleForMatch(marker < 0 ? text : text.slice(0, marker));
+    if (!prefix || names.has(prefix)) return true;
+    if (marker >= 0) return /^\d+$/.test(prefix);
+    return !aliasLookupMap.has(prefix) && !DISTINCT_SPINOFF_MARKERS.some(re => re.test(prefix) && !re.test(series));
+  };
 }
 
 export const DISTINCT_SPINOFF_MARKERS: RegExp[] = [

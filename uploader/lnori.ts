@@ -1,4 +1,4 @@
-import { aliasLookupMap, normalizeTitleForMatch, DISTINCT_SPINOFF_MARKERS } from "./novel-aliases";
+import { seriesEligibility, aliasLookupMap, normalizeTitleForMatch, DISTINCT_SPINOFF_MARKERS } from "./novel-aliases";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -570,17 +570,13 @@ function ownershipCheck(seriesTitle: string, single: boolean, deps?: LnoriDepend
 export function planNovelDownloads<T>(seriesTitle: string, single: boolean, entries: {
   item: T; number?: number; label: string; fallbackTitle?: string; partNumber?: number; sourceSeries?: string;
 }[], deps?: LnoriDependencies) {
-  const series = normalizeTitleForMatch(seriesTitle);
-  const names = new Set([series, ...(aliasLookupMap.get(series) ?? [])]);
+  const eligible = seriesEligibility(seriesTitle);
   const hasNumbers = entries.some(e => e.number !== undefined);
   const volumes = new Set<number>();
   const unique: { item: T; assignment: IngestVolumeAssignment }[] = [];
   for (const [i, entry] of entries.entries()) {
-    if (!single && entry.sourceSeries && !names.has(normalizeTitleForMatch(entry.sourceSeries))) continue;
     if (!single && hasNumbers && entry.number === undefined) continue;
-    const prefix = normalizeTitleForMatch(entry.label.split(/\b(?:vol(?:ume)?|book|v)\.?\s*\d/i)[0]);
-    if (!single && !names.has(prefix) && (aliasLookupMap.has(prefix) ||
-        DISTINCT_SPINOFF_MARKERS.some(re => re.test(prefix) && !re.test(series)))) continue;
+    if (!single && !eligible(entry.label, entry.sourceSeries)) continue;
     const volumeNumber = entry.number ?? i + 1;
     const local = parseVolumeNamespace(entry.label, seriesTitle);
     const namespace = local === "main" ? parseVolumeNamespace(seriesTitle) : local;
@@ -929,14 +925,18 @@ export function extractManifestFromHtml(
   }
 }
 
-export function parseVolumeAppData(html: string, fallbackBookId?: string): LnoriVolumeMetadata | null {
+export function parseVolumeAppData(html: string, fallbackBookId?: string, strict = false): LnoriVolumeMetadata | null {
   const match = html.match(
     /<script[^>]*id=["']app-data["'][^>]*>([\s\S]*?)<\/script>/i,
   );
-  if (!match) return null;
+  if (!match) {
+    if (strict) throw new Error("Missing Lnori book data");
+    return null;
+  }
 
   try {
     const data = JSON.parse(match[1]);
+    if (strict && !data?.name && !data?.id && !data?.additionalProperty) throw new Error("Empty Lnori book data");
     const name = data.name || "";
     let epubFilename = "";
     let bookId = data.id || fallbackBookId || "";
@@ -1028,7 +1028,8 @@ export function parseVolumeAppData(html: string, fallbackBookId?: string): Lnori
       volumeNumber,
       description,
     };
-  } catch {
+  } catch (err) {
+    if (strict) throw new Error("Invalid Lnori book data", { cause: err });
     return null;
   }
 }
@@ -1614,6 +1615,7 @@ export async function ingestLnoriSeries(
   }
 
   const entries: { item: LnoriVolumeMetadata; label: string; sourceSeries?: string; number?: number }[] = [];
+  const eligible = seriesEligibility(manifest.seriesTitle);
   let skippedMissing = 0;
   for (const volPath of new Set(manifest.volumePaths)) {
     if (dependencies?.signal?.aborted) throw new Error("Lnori ingestion aborted by client");
@@ -1624,7 +1626,7 @@ export async function ingestLnoriSeries(
     try {
       const volHtml = await fetchLnoriHtml(fullVolUrl, dependencies);
       const volParsedUrl = parseLnoriUrl(fullVolUrl);
-      volMeta = parseVolumeAppData(volHtml, volParsedUrl?.id);
+      volMeta = parseVolumeAppData(volHtml, volParsedUrl?.id, manifest.type === "series");
     } catch (err: any) {
       if (
         dependencies?.signal?.aborted ||
@@ -1633,7 +1635,7 @@ export async function ingestLnoriSeries(
       ) {
         throw err;
       }
-      console.error(`[Lnori] Failed to inspect volume ${volPath}:`, err?.message || err);
+      throw new Error(`Lnori volume metadata inspection failed. Please retry. ${sanitizeErrorMessage(err)}`, { cause: err });
     }
 
     if (!volMeta || !volMeta.epubFilename) {
@@ -1642,7 +1644,13 @@ export async function ingestLnoriSeries(
       continue;
     }
     if (manifest.type === "series" && volMeta.seriesId && String(volMeta.seriesId) !== manifest.seriesId) continue;
-    const slug = fullVolUrl.split("/").pop()!.replace(/[-_]+/g, " ");
+    let slug = fullVolUrl.split(/[?#]/)[0].replace(/\/+$/, "").split("/").pop()!;
+    try {
+      slug = decodeURIComponent(slug).replace(/[-_]+/g, " ");
+    } catch {
+      if (manifest.type === "series") continue;
+    }
+    if (manifest.type === "series" && [slug, volMeta.name, volMeta.epubFilename].some(text => text && !eligible(text))) continue;
     const label = [volMeta.name, volMeta.epubFilename, slug].find(text => parseVolumeNamespace(text) !== "main")
       || volMeta.name || volMeta.epubFilename;
     entries.push({

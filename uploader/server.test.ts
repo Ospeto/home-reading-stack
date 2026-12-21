@@ -1332,6 +1332,51 @@ describe("Calibre OPDS & Asset Reverse Proxy", () => {
       expect(data.error).toContain("Origin");
     });
 
+    for (const failed of [true, false]) {
+      it("keeps verified Lnori inventory across metadata inspection, failed=" + failed, async () => {
+        const { ingestLnoriSeries } = await import("./lnori");
+        const { setCachedSourceInventory, getCachedSourceInventory, clearSourceInventoryCache } = await import("./discover");
+        const url = "https://lnori.com/series/87329/northwind";
+        const cacheDb = getCacheDb();
+        const volumes = failed ? [1, 2, 3] : [1];
+        setCachedSourceInventory(url, { source: "lnori", url, status: "verified", volumes, volumeCount: volumes.length, verifiedAt: Date.now() }, { cacheDb });
+        const transfers: string[] = [];
+        setServerDependenciesForTest({
+          getCalibreBooks: () => [],
+          ingestLnoriSeries: (target, progress, deps) => ingestLnoriSeries(target, progress, {
+            ...deps, proxyProbe: () => false, sleep: async () => {}, isVolumeInLibrary: () => !failed,
+            fetch: async (path: string) => {
+              if (path.includes("/series/")) return new Response("<title>Northwind</title>" + [1, 2, 3].map(n =>
+                '<a href="/book/100' + n + '/volume-' + n + '">Book</a>').join(""));
+              if (path.includes("/book/")) {
+                const n = path.slice(-1);
+                if (failed && n === "2") return new Response("unavailable", { status: 503 });
+                return new Response('<script id="app-data">' + JSON.stringify({ name: "Volume " + n, id: "100" + n,
+                  additionalProperty: [{ name: "epub_filename", value: "vol" + n + ".epub" }] }) + '</script>');
+              }
+              transfers.push(path);
+              return new Response("unexpected", { status: 404 });
+            },
+          }),
+        });
+        try {
+          const res = await handleRequest(new Request("http://127.0.0.1:8086/api/lnori/ingest", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url }),
+          }), localServer);
+          const data = await res.json() as any;
+          clearSourceInventoryCache();
+          const cached = getCachedSourceInventory(url, { cacheDb });
+          expect([cached?.status, cached?.volumes, transfers]).toEqual(["verified", [1, 2, 3], []]);
+          expect(data.success).toBe(!failed);
+          if (failed) expect(data.error).toMatch(/metadata.*retry/i);
+        } finally {
+          resetServerDependenciesForTest();
+          clearSourceInventoryCache();
+          cacheDb.query("DELETE FROM discover_cache WHERE feed_key = ?").run("v1:src_inv:" + url);
+        }
+      });
+    }
+
     it("returns 500 with sanitized error when ingestLnoriSeries throws an exception", async () => {
       setServerDependenciesForTest({
         ingestLnoriSeries: async () => {

@@ -1959,7 +1959,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         <script id="app-data" type="application/ld+json">
         {
           "@type": "Book",
-          "name": "No Description Vol 1",
+          "name": "No Description Series Vol 1",
           "id": "601",
           "additionalProperty": [
             { "name": "epub_filename", "value": "vol1.epub" },
@@ -2073,7 +2073,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         <script id="app-data" type="application/ld+json">
         {
           "@type": "Book",
-          "name": "Progress Test Vol 1",
+          "name": "Progress Test Series Vol 1",
           "id": "701",
           "additionalProperty": [
             { "name": "epub_filename", "value": "vol1.epub" },
@@ -2089,7 +2089,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         <script id="app-data" type="application/ld+json">
         {
           "@type": "Book",
-          "name": "Progress Test Vol 2",
+          "name": "Progress Test Series Vol 2",
           "id": "702",
           "additionalProperty": [
             { "name": "epub_filename", "value": "vol2.epub" },
@@ -2186,7 +2186,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         <script id="app-data" type="application/ld+json">
         {
           "@type": "Book",
-          "name": "String Callback Vol 1",
+          "name": "String Callback Test Vol 1",
           "id": "801",
           "additionalProperty": [
             { "name": "epub_filename", "value": "vol1.epub" },
@@ -2260,6 +2260,15 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         expect(err.message).toContain("aborted by client");
       }
       expect(threw).toBe(true);
+    });
+
+    it("rejects unreadable metadata before transferring an incomplete series", async () => {
+      for (const body of ["<html>temporarily unavailable</html>", '<script id="app-data">{</script>']) {
+        await expect(ingestLnoriSeries("https://lnori.com/series/900/northwind", undefined, {
+          fetch: async url => new Response(url.includes("/series/")
+            ? '<title>Northwind</title><a href="/book/901/volume-1">Book</a>' : body),
+        })).rejects.toThrow(/metadata.*retry/i);
+      }
     });
 
     it("counts volumes with missing epub_filename in skippedCount", async () => {
@@ -2395,7 +2404,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         <script id="app-data" type="application/ld+json">
         {
           "@type": "Book",
-          "name": "Cover Abort Vol 1",
+          "name": "Cover Abort Series Vol 1",
           "id": "991",
           "image": "https://cdn.lnori.com/cover/991.webp",
           "additionalProperty": [

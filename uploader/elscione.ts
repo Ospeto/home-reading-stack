@@ -1,4 +1,4 @@
-import { resolveCanonicalVolumeKey } from "./volume-model";
+import { parseVolumeNamespace, resolveCanonicalVolumeKey } from "./volume-model";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -512,6 +512,11 @@ const ELSCIONE_ROMAN_NUMERALS: Record<string, number> = {
   i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, x: 10,
   xi: 11, xii: 12, xiii: 13, xiv: 14, xv: 15, xvi: 16, xvii: 17, xviii: 18, xix: 19, xx: 20,
 };
+
+function manifestPartNumber(filename: string, seriesTitle: string): number | undefined {
+  const namespace = parseVolumeNamespace(filename, seriesTitle);
+  return namespace.startsWith("part:") ? Number(namespace.slice(5)) : undefined;
+}
 
 /**
  * Extracts volume index from filename using standard light novel naming conventions
@@ -1125,7 +1130,7 @@ export async function runElscioneHelperManifest(
     })
     .map((v: any) => ({
       volumeNumber: v.volumeNumber,
-      partNumber: typeof v.partNumber === "number" ? v.partNumber : undefined,
+      partNumber: manifestPartNumber(v.filename, parsed.seriesTitle),
       filename: v.filename,
       downloadUrl: v.downloadUrl,
       title: v.title,
@@ -1282,10 +1287,9 @@ export async function extractElscioneManifest(
       parsed.filename.replace(/\s*-\s*vol(?:ume)?.*$/i, "").replace(/\.epub$/i, "").trim() ||
       "Light Novel";
 
-    const partMatch = parsed.filename.match(/Part\s*(\d+)/i);
-    const partNum = partMatch ? parseInt(partMatch[1], 10) : undefined;
-    const title = partMatch
-      ? `${seriesTitle}: Part ${partMatch[1]} Volume ${volNum}`
+    const partNum = manifestPartNumber(parsed.filename, seriesTitle);
+    const title = partNum !== undefined
+      ? `${seriesTitle}: Part ${partNum} Volume ${volNum}`
       : `${seriesTitle}: Volume ${volNum}`;
 
     return {
@@ -1434,8 +1438,7 @@ export async function extractElscioneManifest(
 
     const filename = path.posix.basename(resolvedNormPath);
     const volNum = extractVolumeNumberFromFilename(filename);
-    const partMatch = filename.match(/Part\s*(\d+)/i);
-    const partNum = partMatch ? parseInt(partMatch[1], 10) : undefined;
+    const partNum = manifestPartNumber(filename, seriesTitle);
     const downloadUrl = downloadUrlObj.toString();
 
     const rawInfo: RawItemInfo = {

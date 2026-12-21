@@ -5384,7 +5384,7 @@ describe("Light Novel Discovery Engine (uploader/discover.ts)", () => {
       // Manifest containing slugs without volume indicators, slugs with explicit volume patterns
       const htmlMixed = `
         <html>
-          <head><title>Test Lnori Slugs | Lnori</title></head>
+          <head><title>Series Name | Lnori</title></head>
           <body>
             <a href="/book/101/series-name-vol-1">Vol 1</a>
             <a href="/book/102/series-name-vol-2">Vol 2</a>
@@ -5411,11 +5411,11 @@ describe("Light Novel Discovery Engine (uploader/discover.ts)", () => {
       const htmlExplicit = `
         <html>
           <head>
-            <title>Test Lnori Explicit | Lnori</title>
+            <title>Test | Lnori</title>
             <script type="application/ld+json">
             {
               "@type": "Book",
-              "name": "Test Explicit",
+              "name": "Test",
               "hasPart": [
                 { "@type": "Book", "url": "https://lnori.com/book/201/test-volume-1" }
               ]
@@ -5793,9 +5793,9 @@ describe("Light Novel Discovery Engine (uploader/discover.ts)", () => {
           new Response(
             JSON.stringify({
               items: [
-                { href: "/SeriesFolder/Series%20Vol%2001.epub", size: 1000 },
-                { href: "/SeriesFolder/Series%20Vol%2002.epub", size: 1000 },
-                { href: "/SeriesFolder/Series%20Vol%2003.epub", size: 1000 },
+                { href: "/SeriesFolder/SeriesFolder%20Vol%2001.epub", size: 1000 },
+                { href: "/SeriesFolder/SeriesFolder%20Vol%2002.epub", size: 1000 },
+                { href: "/SeriesFolder/SeriesFolder%20Vol%2003.epub", size: 1000 },
                 { href: "/SeriesFolder/Special%20Story.epub", size: 500 },
                 { href: "/SeriesFolder/Bonus%20Booklet.epub", size: 300 },
               ],

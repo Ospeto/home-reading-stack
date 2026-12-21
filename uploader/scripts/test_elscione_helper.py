@@ -26,6 +26,12 @@ class ManifestTest(unittest.TestCase):
             helper.main()
         return exit_status.exception.code, json.loads(out.getvalue()), err.getvalue()
 
+    def test_part_subtitle_does_not_change_volume_identity(self):
+        for title, part in [("Volume 16 - The Half-Elf Demigod Part 2", None), ("Part 2 Volume 16", 2)]:
+            with self.subTest(title=title):
+                result = helper.parse_volume_info(f"Overlord {title}.epub")
+                self.assertEqual(result, {"volume": 16, "part": part})
+
     def test_full_inventory(self):
         for count in (60, 500):
             with self.subTest(count=count):

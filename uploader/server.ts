@@ -1425,7 +1425,7 @@ export function executeLnoriIngestTask(
         try {
           invalidateDiscoverFeedCache(
             { cacheDb: getCacheDb() },
-            cleanAndNormalizeNovelUrl(targetUrl),
+            result.volumes?.length ? undefined : cleanAndNormalizeNovelUrl(targetUrl),
           );
           invalidateNovelAuditCache();
         } catch (invErr) {

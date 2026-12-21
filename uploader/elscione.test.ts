@@ -1030,6 +1030,65 @@ describe("Elscione Light Novel Ingestion Module", () => {
         ingestElscioneSeries(url, e => { events.push(e); }, { ...deps, ...options }) };
     }
 
+    for (const source of ["elscione", "lnori"] as const) {
+      it(source + " mixed folder excludes foreign series from Discover and transfers", async () => {
+        const { resolveSourceInventory } = await import("./discover");
+        const labels = ["DanMachi Volume 1", "Other Saga Volume 2", "DanMachi Sword Oratoria Volume 3"];
+        const url = source === "lnori" ? "https://lnori.com/series/987/danmachi" : folder;
+        const epub = createSyntheticEpub();
+        const transfers: string[] = [];
+        const fetch = async (target: string, init?: RequestInit) => {
+          if (init?.method === "POST") return Response.json({ items: labels.map(name => ({ href: name + ".epub" })) });
+          if (target.includes("/series/")) return new Response("<title>DanMachi</title>" + labels.map((name, i) =>
+            '<a href="/book/' + (101 + i) + '/' + name.toLowerCase().replaceAll(" ", i === 1 ? "%20" : "-") + '">Book</a>').join(""));
+          if (target.includes("/book/")) {
+            const id = Number(target.split("/")[4]);
+            const name = id === 102 ? "Volume 2" : labels[id - 101];
+            return new Response('<script id="app-data" type="application/ld+json">' + JSON.stringify({ name, additionalProperty: [
+              { name: "book_id", value: String(id) }, { name: "epub_filename", value: name + ".epub" },
+            ] }) + '</script>');
+          }
+          if (!target.includes(".epub")) return new Response("", { status: 404 });
+          transfers.push(decodeURIComponent(new URL(target).pathname.split("/").pop()!));
+          return new Response(epub);
+        };
+        const inventory = await resolveSourceInventory(url, source, { fetch });
+        const ingest = source === "lnori" ? ingestLnoriSeries : ingestElscioneSeries;
+        const result = await ingest(url, undefined, {
+          fetch, isVolumeInLibrary: () => false, fetchOnlineSynopsis: async () => null,
+          spawnSync: () => ({ status: 0, stdout: "Added book ids: 42" }), sleep: async () => {},
+        });
+        expect([inventory.volumes, result.volumes, transfers]).toEqual([[1], [1], ["DanMachi Volume 1.epub"]]);
+      });
+    }
+
+    it("mixed folder preserves generic numbers and aliases while rejecting foreign trailing numbers", async () => {
+      const alias = "Is It Wrong to Try to Pick Up Girls in a Dungeon, Vol. 2.5.epub";
+      const batch = selection(["01.epub", alias, "Other Saga 03.epub", "Other Saga - 04 - Finale.epub"]);
+      const result = await batch.run({ isVolumeInLibrary: () => false });
+      expect(batch.calls).toEqual(["01.epub", alias]);
+      expect(result.volumes).toEqual([1, 2.5]);
+    });
+
+    for (const helper of [false, true]) {
+      it("Overlord subtitle stays owned and genuine parts stay distinct, helper=" + helper, async () => {
+        const url = folder.replace("DanMachi", "Overlord");
+        const files = ["Overlord Volume 16 - The Half-Elf Demigod Part 2.epub", "Overlord Part 2 Volume 16.epub"];
+        const titles: string[] = [];
+        const batch = selection(files);
+        const result = await batch.run({
+          ...(helper ? { fetch: undefined, pythonPath: "python3", spawnSync: () => ({ status: 0, stdout: JSON.stringify({
+            success: true, seriesTitle: "Overlord", url, isSingleVolume: false, totalCount: 2,
+            volumes: files.map(filename => ({ filename, volumeNumber: 16, partNumber: 2, downloadUrl: url + encodeURIComponent(filename) })),
+          }) }) } : {}),
+          isVolumeInLibrary: (_, n, title) => { titles.push(title); return true; },
+        }, url);
+        expect(titles.sort()).toEqual(["Overlord: Part 2 Volume 16", "Overlord: Volume 16"]);
+        expect(result.duplicateCount).toBe(2);
+        expect(batch.calls).toEqual([]);
+      });
+    }
+
     it("plans 44 entries as 20 volumes, then 19 or 12 missing on queued replay", async () => {
       const dir = fs.mkdtempSync(path.join(os.tmpdir(), "novel-selection-"));
       const calibreDbPath = path.join(dir, "metadata.db");
