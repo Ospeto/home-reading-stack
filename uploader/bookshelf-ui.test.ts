@@ -7,6 +7,8 @@ if (process.env.SOURCE_UI_BROWSER === '1') for (const width of [390,1280,320,768
     try {
       const page = await browser.newPage({ viewport:{width,height:844}, serviceWorkers:'block' });
       page.setDefaultTimeout(2500);
+      const timed = width === 390 || width === 1280;
+      if (timed) await page.clock.install();
       const errors: string[] = [], requests: string[] = [];
       page.on('pageerror', e => { errors.push(e.message); console.error(e.stack); });
       const textPosts: unknown[] = [];
@@ -20,7 +22,8 @@ if (process.env.SOURCE_UI_BROWSER === '1') for (const width of [390,1280,320,768
         if(u.hostname !== 'fixture.invalid') return route.abort();
         if(p === '/') return route.fulfill({path:import.meta.dir+'/index.html',contentType:'text/html; charset=utf-8'});
         requests.push(p+u.search);
-        if(p === '/api/sources/archive/feed' && partial) return route.fulfill({status:503});
+        if(p === '/api/sources/archive/feed' && partial) return route.fulfill(timed ? {status:429,headers:{'Retry-After':'30'}} : {status:503});
+        if(p === '/cover.svg') return route.fulfill({contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="120" height="180"><rect width="120" height="180" fill="#145850"/><text x="10" y="70" fill="white">The Odyssey</text></svg>'});
         if(p==='/api/ingest-text') {
           textPosts.push(req.postDataJSON());
           return route.fulfill({json:{success:true,title:'Notes',bookId:10}});
@@ -30,6 +33,7 @@ if (process.env.SOURCE_UI_BROWSER === '1') for (const width of [390,1280,320,768
         if(p.endsWith('/import') && importStatus !== 200) return route.fulfill({status:importStatus,headers:{'Retry-After':'30'},body:''});
         if(p.endsWith('/import')) return route.fulfill({json:{ok:true,result:{success:true,duplicate:false,bookId:12}}});
         const items = books.map(b=>({title:b.title,author:b.authors,key:String(b.id),url:'https://example.org/'}));
+        Object.assign(items[0], {cover:'https://fixture.invalid/cover.svg'});
         const json = p === '/api/books' ? books : p === '/api/kosync/active' ? progress : p === '/api/sources' ? {sources} : p === '/api/discover/feed' ? {items:[]} : p.endsWith('/feed') ? {items} : {};
         return route.fulfill({json});
       });
@@ -48,6 +52,9 @@ if (process.env.SOURCE_UI_BROWSER === '1') for (const width of [390,1280,320,768
       await el('#continueNext').click();
       expect(await el('#continueShelf').innerText()).toContain('The Wind');
       await el('#continueOpen').click(); await el('#bookDetailModal').waitFor();
+      const download = el('#detailDownloadButtons a').getByText('Download EPUB').locator('..');
+      const height = await download.evaluate(a=>a.offsetHeight);
+      await shot('detail');
       await page.evaluate('closeBookDetailModal()');
       progress=progress.slice(0,1); await page.evaluate('loadKosync()');
       expect(await el('#continueNext').isVisible()).toBe(false);
@@ -68,6 +75,9 @@ if (process.env.SOURCE_UI_BROWSER === '1') for (const width of [390,1280,320,768
       await el('#gridBtn').click(); await page.evaluate('closeFilterDrawer()');
       await el('#chip-discover').click(); await el('#sourceFeedGrid button').first().waitFor();
       expect(requests.filter(s=>s.includes('/feed'))).toEqual(['/api/sources/standardebooks/feed']);
+      const jacket = el('#sourceFeedGrid img').first();
+      await jacket.waitFor();
+      const decoded = await jacket.evaluate(async img=>{ await img.decode().catch(()=>{}); return img.currentSrc === 'https://fixture.invalid/cover.svg' && img.naturalWidth === 120; });
       await shot('discover');
       expect(await cols('#sourceFeedGrid')).toBe(width<768?2:width===768?4:5);
       expect(await el('#discoverSourceControls button').count()).toBe(6);
@@ -76,8 +86,26 @@ if (process.env.SOURCE_UI_BROWSER === '1') for (const width of [390,1280,320,768
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await el('#discoverSearchInput').fill('Odyssey'); await el('#discoverSource-openlibrary').click();
       await el('#sourceFeedGrid').getByText('Find EPUB').first().click();
-      await el('#sourceFeedState button').click({trial:true}); partial=false;
+      const retry = el('#sourceFeedState button');
+      await retry.waitFor();
+      const observed = {width,height,decoded,requested:requests.includes('/cover.svg'),badPath:requests.includes('/%5Ehttps:/'),disabled:await retry.isDisabled()};
+      console.log(JSON.stringify(observed));
+      expect(height).toBeGreaterThanOrEqual(48);
+      expect(observed).toMatchObject({decoded:true,requested:true,badPath:false,disabled:timed});
+      const healthy = await el('#sourceFeedGrid button').first().elementHandle();
+      if (timed) {
+        expect(await retry.innerText()).toBe('Retry in 30s');
+        await shot('cooldown');
+        await page.clock.runFor(28000);
+        expect(await retry.isDisabled()).toBe(true);
+        expect(requests.filter(s=>s.includes('archive/feed')).length).toBe(1);
+        await page.clock.runFor(2000);
+      }
+      expect(await retry.isEnabled()).toBe(true);
+      partial=false;
       await el('#sourceFeedState button').click(); await el('#sourceFeedGrid button').nth(8).waitFor();
+      expect(await healthy.evaluate(b=>b.isConnected)).toBe(true);
+      expect(requests.filter(s=>s.includes('archive/feed')).length).toBe(2);
       expect(requests.filter(s=>s.includes('gutenberg/feed')).length).toBe(1);
       expect(requests).toContain('/api/sources/openlibrary/feed?q=Odyssey');
       await el('#sourceFeedGrid button').nth(8).click(); await el('#sourceFeedGrid').getByText('Imported').waitFor();

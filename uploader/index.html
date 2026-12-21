@@ -6763,6 +6763,8 @@
         const retry = document.createElement('button');
         retry.textContent = 'Retry';
         retry.className = 'text-amber-400 font-bold';
+        const delay = Math.max(0, ...results.map(r => r.status === 'rejected' ? retryDelay(r.reason) : 0));
+        if (delay) deferRetry(retry, delay);
         retry.onclick = () => findSourceEpub(title, failed.map(s => s.id), items);
         state.append(retry);
       }
@@ -6783,7 +6785,7 @@
         const title = escapeHtml(item.title || 'Untitled');
         const author = escapeHtml(item.author || 'Unknown author');
         const url = escapeHtml(item.url);
-        const coverUrl = typeof item.cover === 'string' && /^https:///i.test(item.cover) ? item.cover : generateFallbackCoverSvg(item.title, item.author);
+        const coverUrl = typeof item.cover === 'string' && /^https:\/\//i.test(item.cover) ? item.cover : generateFallbackCoverSvg(item.title, item.author);
         const cover = '<img src="' + escapeHtml(coverUrl) + '" data-title="' + title + '" data-author="' + author + '" onerror="handleCoverError(this)" alt="" loading="lazy" decoding="async" class="w-full aspect-[2/3] rounded-xl object-cover mb-2.5 bg-zinc-950">';
         const isDiscovery = provider?.kind === 'discovery';
         const action = isDiscovery ? 'Find EPUB' : 'Import';
@@ -8716,7 +8718,7 @@
       let dlHtml = '';
       if (hasEpub) {
         dlHtml += `
-          <a href="/api/books/${book.id}/download/epub" class="w-full h-11 min-h-[44px] bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all duration-150 active:scale-[0.98] cursor-pointer">
+          <a href="/api/books/${book.id}/download/epub" class="w-full h-12 bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all duration-150 active:scale-[0.98] cursor-pointer">
             ${svgIcon('download', 'w-4 h-4 text-zinc-950')}
             <span>Download EPUB</span>
           </a>
