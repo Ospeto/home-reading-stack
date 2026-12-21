@@ -85,6 +85,16 @@ The web app opens on **Bookshelf**. Switch to **Discover** to search external ca
 - **Add** accepts book files, **Paste text or Markdown**, and light novels. To convert an article URL or a list of links, use Telegram or the ingestion API. The web app has no article URL tab, batch link form or automatic URL prompt.
 - **More** opens device tools, storage and backup, reading stats and the connection guide.
 
+## Latest novel updates and Telegram alerts
+
+Open **Discover → Latest Updates** for up to 12 verified updates from enabled Elsci.one and Lnori sources. Select a title to search that provider. **Missing from your library** separates newly observed volumes from older gaps in series matched to Calibre. A new observation can be an older release. **Last checked** is the successful check time. **New Releases** remains a separate feed.
+
+The panel loads independently through `GET /api/discover/latest`. **Refresh** uses `POST /api/discover/latest/refresh` to bypass the 15-minute cache and recheck inventories without resetting search or pagination. A failed provider is marked stale when saved data exists or unavailable otherwise. Neither web action sends messages or starts a download.
+
+Telegram alerts are off by default. In the uploader environment, set `NOVEL_ALERTS_ENABLED=1` and `NOVEL_ALERT_CHAT_ID` to the owner's positive numeric private chat ID. The uploader also needs the existing `TELEGRAM_BOT_TOKEN`. Keep these settings on the server. Remove the enable flag or set it to `0` to disable alerts. Restart the uploader after configuration changes.
+
+When enabled, the uploader checks owned series in batches every 30 minutes, even with the browser closed. The first successful scan of each series and provider establishes a silent baseline. Existing gaps and volumes already owned do not trigger alerts. SQLite records each eligible series, part and volume before sending, so matching editions from another source or a restart cannot cause a second alert. If delivery is uncertain, the uploader skips automatic retries and a message may be missed.
+
 ## 🔎 Discover Sources (On-Demand Public Catalogs)
 
 Choose a source and enter a query. Switching sources keeps the query and searches only the selected catalog. Discover remembers the last enabled choice. Otherwise it starts with Standard Ebooks if available, then the first enabled source. When a provider fails, keep the search and retry that provider. **Find EPUB** is a separate search across eligible providers.

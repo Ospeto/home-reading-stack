@@ -117,6 +117,7 @@ import {
   invalidateNovelAuditCache,
   type VerifiedSourceInventory,
 } from "./discover";
+import { alertConfig, createTracker } from "./latest";
 import { isJoplinRoute, handleJoplinRequest } from "./joplin";
 import {
   initHighlightsTable,
@@ -211,6 +212,7 @@ export interface ServerDependencies {
   ) => Promise<{ cleanedCount: number; bytesFreed: number; duplicates?: any[] }>;
   enqueueLnoriJob?: (url: string, force?: boolean) => { jobId: number; runId: string };
   enqueueElscioneJob?: (url: string, force?: boolean) => { jobId: number; runId: string };
+  latestTracker?: Pick<ReturnType<typeof createTracker>, "read">;
   getDiscoverNovels?: typeof getDiscoverNovels;
   getDiscoverNovelById?: typeof getDiscoverNovelById;
   getDiscoverProgress?: (jobId: string | number) => DiscoverJobProgress | null;
@@ -2717,6 +2719,18 @@ export function getCalibreBooksResult(forceFresh = false): {
     books: calibreBooksCache.books || [],
     success: false,
   };
+}
+
+let latestTracker: ReturnType<typeof createTracker> | undefined;
+function getLatestTracker() {
+  return latestTracker ??= createTracker({
+    db: getCacheDb(), enabled: enabledNovelSources, config: alertConfig(process.env),
+    books: () => {
+      const result = getCalibreBooksResult(true);
+      if (!result.success) throw Error("Library unavailable");
+      return result.books;
+    },
+  });
 }
 
 export function getCalibreBooks(forceFresh = false) {
@@ -7468,6 +7482,16 @@ async function handleRequestCore(
     }
   }
 
+  if ((url.pathname === "/api/discover/latest" && req.method === "GET") ||
+      (url.pathname === "/api/discover/latest/refresh" && req.method === "POST")) {
+    try {
+      const tracker = serverDependencies.latestTracker ?? getLatestTracker();
+      return jsonResponse(await tracker.read(req.method === "POST"), 200, corsOrigin);
+    } catch {
+      return jsonResponse({ error: "Latest updates unavailable" }, 503, corsOrigin);
+    }
+  }
+
   // API: Light Novel Discovery Feed (Trending, New Releases, All Titles / Complete Catalog)
   if (
     (url.pathname === "/api/discover/novels" ||
@@ -9678,6 +9702,14 @@ if ((import.meta as any).main) {
     console.error(`[Server] Fatal: could not bind port ${listenPort}.`);
     console.error(err);
     process.exit(1);
+  }
+  if (alertConfig(process.env)) {
+    const check = async () => {
+      try { await getLatestTracker().tick(); }
+      catch { console.warn("[Latest] Owned series check unavailable"); }
+    };
+    setInterval(check, 30 * 60_000);
+    void check();
   }
   console.log(
     `[Server] Reading HQ Web Uploader listening on http://0.0.0.0:${listenPort}`,
