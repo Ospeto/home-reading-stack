@@ -107,6 +107,8 @@ Views.LABELS = {
     highlights = "Highlights",
     synopsis = "SYNOPSIS",
     open_book = "Open book",
+    details_short = "Details",
+    rescan = "Rescan",
     open_short = "Open",
     download_epub = "Download EPUB",
     download_short = "Download",
@@ -1230,7 +1232,7 @@ function Views.readingShelfModel(sessions, now, options)
             local pct = Status.num(session.percentage) or 0
             local val = pct >= 0.99 and Ui.GLYPH.done or string.format("%d%%", math.floor(pct * 100 + 0.5))
             local action_hint = has_local and (text.open_short .. " " .. Ui.GLYPH.chevron)
-                or (book_id and text.download_short or text.file_missing_short)
+                or (book_id and text.details_short or text.rescan)
             local row_action = has_local
                 and { kind = "open_book", path = local_path, entry = session }
                 or { kind = "book", entry = session }

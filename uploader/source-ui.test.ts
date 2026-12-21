@@ -14,8 +14,8 @@ describe("Sources UI static contract", () => {
     expect(html).toContain('id="sourceFeedPanel"');
     expect(html).toContain('id="sourceFeedState"');
     expect(html).toContain('id="sourceFeedGrid"');
-    expect(html).toContain('id="discoverSource-lnori"');
-    expect(html).toContain('id="discoverSource-elscione"');
+    expect(html).toContain('id="novelTools"');
+    expect(html).toContain('All novels');
     expect(html).toContain("/api/sources");
     expect(html).toContain("/feed?");
     expect(html).toContain("/import");
@@ -30,6 +30,7 @@ describe("Sources UI static contract", () => {
     const code = html.slice(html.indexOf('async function loadDiscoverSources('), html.indexOf('function activeNovelSourceFilterIsValid(')) +
       html.slice(html.indexOf('async function setDiscoverSourceFilter('), html.indexOf('function renderDiscoverPagination('));
     const run = new Function('document', 'discoverFilter', 'discoverSourcesState', 'fetch', 'loadDiscoverFeed',
+      "const currentView='discover', getStoredItem=()=>null, setStoredItem=()=>{}, discoverSearchDebounceTimer=0;" +
       "const tgHaptic = { light() {} }, isNovelSourceEntry = s => s.kind === 'novels';" +
       'function paintSegmentedGroup() {} function renderDiscoverSourceControls() {}' + code +
       "return action => action === 'refresh' ? loadDiscoverSources() : setDiscoverSourceFilter(action);");
@@ -44,7 +45,7 @@ describe("Sources UI static contract", () => {
       await run(document, filter, { sources, requestSeq: 0, feedSeq: 0 },
         async () => ({ ok: true, json: async () => ({ sources }) }), () => loaded.push(filter.source))(action);
       expect([...hidden]).toEqual(['sourceFeedPanel']);
-      expect(loaded).toEqual([action === 'elscione' ? action : 'all']);
+      expect(loaded).toEqual([action === 'all' ? 'all' : 'elscione']);
     }
   });
 
@@ -105,7 +106,7 @@ describe("Sources UI static contract", () => {
     expect(renderer).not.toContain("allSources.filter(isNovelSourceEntry)");
     expect(renderer).toContain("aria-pressed=");
     expect(html.slice(html.indexOf("async function setDiscoverSourceFilter("), html.indexOf("function showDiscoverNovelGrid(")).indexOf("renderDiscoverSourceControls();") < html.slice(html.indexOf("async function setDiscoverSourceFilter("), html.indexOf("function showDiscoverNovelGrid(")).indexOf("paintSegmentedGroup('discoverSource'")).toBe(true);
-    expect(loader).toContain("if (!discoverSourcesState.sources.some(s => s.id === discoverFilter.source) && discoverFilter.source !== 'all')");
+    expect(loader).toContain("sources.find(s => s.id === remembered) || sources.find(s => s.id === 'standardebooks') || sources[0]");
   });
 });
 // Run SOURCE_UI_BROWSER=1 bun test ./source-ui.test.ts with local Playwright and Chrome.
@@ -119,7 +120,7 @@ if (process.env.SOURCE_UI_BROWSER === '1') {
       const part = (start: string, end: string) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
       const body = part('<style>', '</style>') + '</style>' + part('<div id="sourceFeedPanel"', '<!-- Discover Card Grid') +
         '<script>const discoverSourcesState={feedSeq:0,sources:[{id:"openlibrary",kind:"discovery"},{id:"gutenberg",kind:"epub"},{id:"archive",kind:"epub"}]}; function showToast(){} function loadBooks(){}' +
-        part('function setHtml(', 'function svgIcon(') + part('function sourceFeedLabelById(', 'async function setDiscoverSourceFilter(') + '</script>';
+        part('function escapeXml(', 'function getCoverPlaceholderDataUri(') + part('function setHtml(', 'function svgIcon(') + part('function sourceFeedLabelById(', 'async function setDiscoverSourceFilter(') + '</script>';
       const title = "A & B's <em>Book</em>";
       const key = "x');alert(1);//";
       const feeds: string[] = [], posts: string[] = [];

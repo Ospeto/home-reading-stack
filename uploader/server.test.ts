@@ -7088,13 +7088,15 @@ exit 0
       }
     });
 
-    it("Web UI in uploader/index.html defines Paste Text / Markdown tab, inputs, and handler", () => {
+    it("Web UI in uploader/index.html opens Paste Text / Markdown from Add without URL tabs", () => {
       const htmlPath = path.resolve(__dirname, "index.html");
       const html = fs.readFileSync(htmlPath, "utf8");
 
-      expect(html).toContain('id="urlModalTabUrl"');
-      expect(html).toContain('id="urlModalTabText"');
-      expect(html).toContain("switchUrlModalTab");
+      expect(html).toContain('id="addMarkdown"');
+      expect(html).toContain('id="textModal"');
+      expect(html).toContain('id="textIngestForm" onsubmit="handleTextIngest(event)"');
+      expect(html).not.toContain('id="urlModalTabUrl"');
+      expect(html).not.toContain("switchUrlModalTab");
       expect(html).toContain('id="textIngestPane"');
       expect(html).toContain('id="textIngestTitleInput"');
       expect(html).toContain('id="textIngestAuthorInput"');

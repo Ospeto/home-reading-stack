@@ -2939,21 +2939,21 @@ describe("plugin currently-reading shelf", () => {
     expect(first[0]).toBe("Spice and Wolf, Vol. 1");
     expect(first[1]).toContain("Isuna Hasekura");
     expect(first[2]).toBe("45%");
-    expect(first[3]).toBe("Download");
+    expect(first[3]).toBe("Details");
 
     // Row 2: no Calibre match.
     const second = out.item2.split("\t");
     expect(second[0]).toBe("Dune & Sons <Deluxe>");
     expect(second[1]).toContain("Frank Herbert");
     expect(second[2]).toBe("20%");
-    expect(second[3]).toBe("Missing");
+    expect(second[3]).toBe("Rescan");
 
     // Row 3: every fallback fires (no title, no authors, no device, no file).
     const third = out.item3.split("\t");
     expect(third[0]).toBe("Untitled");
     expect(third[1]).toContain("Unknown");
     expect(third[2]).toBe("0%");
-    expect(third[3]).toBe("Missing");
+    expect(third[3]).toBe("Rescan");
 
     // Row 4: authored fallback only, Burmese title preserved byte for byte,
     // and a finished book is marked with a check glyph, not a colour.
@@ -2961,7 +2961,7 @@ describe("plugin currently-reading shelf", () => {
     expect(fourth[0]).toBe(BURMESE_PROBE);
     expect(fourth[1]).toContain("Unknown");
     expect(fourth[2]).toBe("✓");
-    expect(fourth[3]).toBe("Download");
+    expect(fourth[3]).toBe("Details");
 
     // Tapping Row 1 opens Book Detail Card where "Download EPUB" resolves book_id.
     expect(out.detail_primary_btn).toBe("Download EPUB");
@@ -6954,7 +6954,7 @@ describe("KOReader plugin local progress and highlights", () => {
     const row3 = out.shelf3.split("\t");
     expect(row3[0]).toBe("Deleted Book");
     expect(row3[4]).toBe("book");
-    expect(out.shelf3_detail_btn1).toBe("Book file is missing from this device");
+    expect(out.shelf3_detail_btn1).toBe("Rescan");
     // ...but a FINISHED book is not "currently reading".
     expect(out.shelf_titles).not.toContain("Finished Book");
   });

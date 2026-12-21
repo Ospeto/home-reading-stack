@@ -311,7 +311,8 @@ local function buildFaces(plan)
     else
         row_title = Ui.rowTitlePx(band, scale)
     end
-    local row_small = math.max(row_title - math.floor(scale * 3), 11)
+    local row_small = plan.ink and math.floor(14 * scale + 0.5) or math.max(row_title - math.floor(scale * 3), 11)
+    if plan.ink then heading = row_title end
     -- Decouple footer/metadata face from the 44-unit touch band so raising hit
     -- targets never inflates footer text past book titles or overflows the
     -- heatmap legend.
@@ -319,7 +320,7 @@ local function buildFaces(plan)
     local body_px = math.max(math.floor(tonumber(plan.body_px) or 0), math.floor(18 * scale + 0.5), 10)
     return {
         header = face("cfont", header, scale),
-        title = face("cfont", math.floor(plan.header * 0.52), scale),
+        title = face("cfont", plan.ink and header or math.floor(plan.header * 0.52), scale),
         heading = face("cfont", heading, scale),
         band_head = face("cfont", band_head, scale),
         hero_label = face("cfont", hero_label, scale),
@@ -771,7 +772,7 @@ function PageWidget:buildRow(row, height)
     }
     if row.secondary and row.secondary ~= "" then
         content[#content + 1] = VerticalSpan:new{ width = sec_gap }
-        content[#content + 1] = label(row.secondary, small_face, { width = text_w, color = COLOR_MUTED })
+        content[#content + 1] = label(row.secondary, small_face, { width = text_w, color = plan.ink and COLOR_BLACK or COLOR_MUTED })
     end
     if row.ratio ~= nil and height > (plan.bar + 2 * plan.gap) then
         local filled = Ui.barFill(row.ratio, text_w)
@@ -1581,7 +1582,7 @@ function PageWidget:init()
 
     local content = VerticalGroup:new{ align = "left" }
     content[#content + 1] = self:buildHeader()
-    content[#content + 1] = rule(width, plan.hairline, COLOR_DIVIDER)
+    content[#content + 1] = rule(width, plan.ink and 2 * plan.hairline or plan.hairline, plan.ink and COLOR_BLACK or COLOR_DIVIDER)
 
     if self.model.switch then
         content[#content + 1] = self:buildSwitch()

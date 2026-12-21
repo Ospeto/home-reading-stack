@@ -1051,5 +1051,137 @@ test("wifi.offline_does_nothing", function()
     equal(Outbox.count(settings), 2, "offline reconnect hook must leave the queue")
 end)
 
+local function home_fixture(records, disabled)
+    local app, settings, state, store = wifi_setup({}, { online = false })
+    store.lighthouse_recent_searches = { "Jane Austen" }
+    store.lighthouse_next_volume_prompt = not disabled
+    local files = {}
+    for _, item in ipairs(records) do files[item.book_path] = true end
+    require("lighthouse_sidecar").bookExists = function(path) return files[path] == true end
+    function app:localRecordsWithLive(force) state.rescan = state.rescan or force; return records end
+    function app:openBookFile(path) state.open = path end
+    function app:openBookDetails(entry) state.details = entry.book_id end
+    function app:openLibrary(opts) state.library = opts end
+    function app:fetchSessions() error("offline request") end
+    function app:prefetchCoverIds() error("offline cover request") end
+    local menu = {}
+    app:addToMainMenu(menu)
+    local first = menu.lighthouse.sub_item_table[1]
+    equal(first.text, "Home", "first menu action")
+    first.callback()
+    local function find(kind)
+        for _, panel in ipairs(app.page.panels) do
+            if panel.action and panel.action.kind == kind then return panel.action end
+        end
+    end
+    local function tap(kind) app.page:run(assert(find(kind), "missing " .. kind)) end
+    return app, state, files, tap, find
+end
+
+local function volume(path, number, progress, modified)
+    return { title = path, book_path = path, series = "Peak", series_index = number,
+        percent_finished = progress, modified = modified, book_id = number, authors = "N. Mori" }
+end
+
+test("home.offline_reading_back_and_stale_paths", function()
+    local row = volume("active.epub", 1, 0.42, 100)
+    local app, state, files, tap = home_fixture({ row })
+    tap("last_opened")
+    equal(state.open, row.book_path)
+    state.open = nil
+    tap("current_reading")
+    equal(app.last_page_model.title, "Currently reading")
+    files[row.book_path] = nil
+    tap("open_book")
+    equal(state.open, nil)
+    equal(state.details, 1)
+    app.page:onBack()
+    equal(app.last_page_model.title, "Lighthouse")
+    row.book_id = nil
+    tap("last_opened")
+    tap("problem_action")
+    check(state.rescan, "missing unknown book must offer rescan")
+end)
+
+test("home.unique_next_only", function()
+    local rows = { volume("one.epub", 1, 1, 100), volume("two.epub", 2, 0, 1) }
+    local app, state, files, tap, find = home_fixture(rows)
+    tap("series_next")
+    equal(state.open, "two.epub")
+    state.open = nil
+    rows[3] = volume("other.epub", 2, 0, 2)
+    tap("series_next")
+    equal(state.open, nil)
+    check(state.library and state.library.series_name == "Peak", "ambiguous next needs review")
+    rows[3] = nil
+    files["two.epub"] = nil
+    tap("series_next")
+    equal(state.details, 2)
+    equal(state.open, nil)
+    rows[2].series = "Other"
+    app:showHome()
+    check(not find("series_next"), "unmatched row hidden")
+    rows[2].series = "Peak"
+    local _, _, _, _, disabled = home_fixture(rows, true)
+    check(not disabled("series_next"), "disabled suggestions hidden")
+end)
+
+test("home.personal_discover_and_back", function()
+    local app, state, files, tap, find = home_fixture({})
+    tap("quick_discover")
+    equal(app.last_page_model.title, "Quick Discover")
+    local filters = app.last_page_model.blocks[2]
+    equal(filters.cols, 2)
+    equal(#filters.chips, 4)
+    check(find("open_keyboard_search") and find("run_recent_search"), "personal search controls")
+    app.page:onBack()
+    equal(app.last_page_model.title, "Lighthouse")
+    tap("quick_discover")
+    tap("run_recent_search")
+    equal(state.library.query, "Jane Austen")
+    equal(state.library.mode, "books")
+end)
+
+test("home.no_skipped_fractional_volume", function()
+    local rows = { volume("one.epub", 1, 1, 100), volume("two.epub", 2, 0, 1), volume("bridge.epub", 1.5, 0, 5) }
+    local app, state, files, tap = home_fixture(rows)
+    tap("series_next")
+    check(state.open ~= "two.epub", "must not skip a known earlier volume")
+end)
+
+test("home.geometry_focus_and_paging", function()
+    local screen = require("device").screen
+    local width, height, scale = screen.getWidth, screen.getHeight, screen.scaleBySize
+    for _, size in ipairs({ {600,800,1}, {480,600,1}, {1080,1440,2} }) do
+        screen.getWidth = function() return size[1] end
+        screen.getHeight = function() return size[2] end
+        screen.scaleBySize = function(_, n) return n * size[3] end
+        local rows = { volume("one.epub", 1, 1, 100), volume("two.epub", 2, 0, 1) }
+        for i = 1, 16 do rows[#rows + 1] = volume("active" .. i, i+2, 0.1, 100+i) end
+        local app, state, files, tap = home_fixture(rows)
+        local function fits()
+            check(app.page:getSize().h <= size[2], app.last_page_model.title .. " clipped")
+            for _, panel in ipairs(app.page.focus_panels) do
+                check(panel:getSize().h >= 48 * size[3], "small control " .. panel.action.kind)
+            end
+        end
+        fits()
+        app.page:onNextItem()
+        app.page:onSelectItem()
+        equal(state.open, "active16")
+        tap("quick_discover")
+        fits()
+        app.page:onBack()
+        tap("current_reading")
+        fits()
+        app.page:onSwipe(nil, { direction = "west" })
+        equal(app.last_page_model.pager.page, 2)
+        fits()
+        app.page:onBack()
+        equal(app.last_page_model.title, "Lighthouse")
+    end
+    screen.getWidth, screen.getHeight, screen.scaleBySize = width, height, scale
+end)
+
 print(string.format("SUMMARY passed=%d failed=%d", passed, failed))
 if failed > 0 then os.exit(1) end

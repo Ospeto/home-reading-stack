@@ -1361,6 +1361,7 @@ function LightHouse:addToMainMenu(menu_items)
         text = _("LightHouse library"),
         sorting_hint = "search",
         sub_item_table = {
+            { text = _("Home"), callback = function() self:showHome() end },
             {
                 text = _("Browse library"),
                 callback = function() self:openLibrary{ mode = "books", page = 1 } end,
@@ -1985,7 +1986,7 @@ function LightHouse:localOnlySession(record)
         device = "",
         percentage = Status.num(record.percent_finished),
         timestamp = Status.num(record.modified) or 0,
-        book_id = nil,
+        book_id = Status.num(record.book_id),
         book_path = Status.str(record.book_path),
         normalized_authors = Sidecar.authorList(record.authors),
         progress_source = "device",
@@ -2138,6 +2139,8 @@ function LightHouse:pageLabels()
         open_short = _("Open"),
         download_epub = _("Download EPUB"),
         download_short = _("Download"),
+        details_short = _("Details"),
+        rescan = _("Rescan"),
         download_again = _("Download again"),
         full_synopsis = _("Full synopsis"),
         next_unread = _("Next unread"),
@@ -2602,7 +2605,12 @@ function LightHouse:showPageOverflow(page_num)
         end, { value = Ui.GLYPH.chevron })
     else
         addAction(actions, _("Refresh"), function()
-            if view_kind == "reading" then
+            if view_kind == "home" then
+                self:localRecordsWithLive(true)
+                self:showHome()
+            elseif view_kind == "discover" then
+                self:showSortFilterDialog(ctx.quick)
+            elseif view_kind == "reading" then
                 self:showReading{ page = ctx.page or 1, refresh = true }
             elseif view_kind == "highlights" then
                 self:showHighlights(ctx.record, { page = ctx.page or 1, refresh = true })
@@ -2660,6 +2668,10 @@ function LightHouse:showPageOverflow(page_num)
         self._library_plan = nil
         if state then
             self:openLibrary{ page = state.page }
+        elseif view_kind == "home" then
+            self:showHome()
+        elseif view_kind == "discover" then
+            self:showSortFilterDialog(ctx.quick)
         elseif view_kind == "reading" then
             self:showReading{ page = ctx.page or 1 }
         elseif view_kind == "book" and ctx.entry then
@@ -2951,7 +2963,7 @@ function LightHouse:openBookDetails(entry)
     if title == "" then title = _("Untitled") end
     local local_path = self:localBookPathFor(target)
     local book_id = Status.num(target.book_id)
-    if book_id and self:coversEnabled() then
+    if book_id and self:coversEnabled() and NetworkMgr:isOnline() then
         pcall(function()
             local probe = { book_id = math.floor(book_id) }
             if coverNeedsFetch(probe, os.time()) then
@@ -3898,8 +3910,145 @@ function LightHouse:recordRecentSearch(query)
     G_reader_settings:saveSetting("lighthouse_recent_searches", next_list)
 end
 
+local function inkPlan()
+    local plan = Ui.listPlan(screenWidth(), screenHeight(), screenScale(), { with_covers = true })
+    local function px(n) return math.floor(n * plan.scale + 0.5) end
+    plan.ink = true
+    plan.footer, plan.action_h, plan.chip_h = px(48), px(48), px(48)
+    plan.row_title_px, plan.section_gap = px(18), px(8)
+    plan.row_h = math.max(px(48), math.min(px(82), math.floor((plan.height - 2 * plan.pad - plan.header
+        - plan.footer - plan.action_h - 2 * plan.section_gap - plan.section_head - 8 * plan.hairline) / 4)))
+    plan.reading_cover_h = plan.row_h - plan.gap
+    plan.reading_cover_w = math.floor(plan.reading_cover_h * 2 / 3)
+    return plan
+end
+
+function LightHouse:openReadingCopy(entry, path)
+    if Status.str(path) ~= "" and Sidecar.bookExists(path) then
+        self:openBookFile(path)
+    elseif (Status.num(entry.book_id) or 0) > 0 then
+        self:openBookDetails(entry)
+    else
+        self:showLevel({ kind = "missing_copy", surface = "page" }, function()
+            self:showProblem{
+                title = _("On device"), headline = _("Book file is missing from this device"),
+                actions = { retryAction(_("Rescan"), function()
+                    local parent = Nav.up(self:navStack())
+                    if parent and parent.kind == "reading" then self:showReading{ refresh = true }
+                    else
+                        self:localRecordsWithLive(true)
+                        self:showHome()
+                    end
+                end) },
+            }
+        end)
+    end
+end
+
+local function nextOnDevice(records)
+    local volumes, finished = {}, {}
+    for _, item in ipairs(records) do
+        local series = Status.str(item.series):match("^%s*(.-)%s*$"):lower()
+        local index = Status.num(item.series_index)
+        if series ~= "" and index and index >= 0 then
+            local group = volumes[series] or {}
+            volumes[series] = group
+            group[index] = group[index] or {}
+            table.insert(group[index], item)
+            if (Status.num(item.percent_finished) or 0) >= 0.99 then
+                local old = finished[series]
+                if not old or index > old.index then finished[series] = { index = index, record = item } end
+            end
+        end
+    end
+    local best
+    for series, last in pairs(finished) do
+        local group = volumes[series]
+        local next_index = last.index + 1
+        for index in pairs(group) do
+            if index > last.index and index < next_index then next_index = index end
+        end
+        local matches = group[next_index]
+        local stamp = Status.num(last.record.modified) or 0
+        if matches and (not best or stamp > best.stamp) then
+            local item = matches[1]
+            local pct = Status.num(item.percent_finished)
+            local unique = #matches == 1 and #group[last.index] == 1
+            local author = Status.str(last.record.authors)
+            if pct == nil or pct == 0 then
+                best = { series = last.record.series, index = next_index, stamp = stamp,
+                    item = unique and (author == "" or author == Status.str(item.authors)) and item or nil }
+            end
+        end
+    end
+    return best
+end
+
+function LightHouse:showHome()
+    self:showLevel({ kind = "home", surface = "page" }, function()
+        self.library_state = nil
+        self.view_context = { kind = "home" }
+        local records = self:localRecordsWithLive()
+        local last, count = nil, 0
+        for _, item in ipairs(records) do
+            if self:localIsInProgress(item) then count = count + 1 end
+            if (Status.num(item.percent_finished) or 0) > 0 and
+                (not last or (Status.num(item.modified) or 0) > (Status.num(last.modified) or 0)) then last = item end
+        end
+        local rows = { { title = _("Currently reading"), secondary = T(_("%1 in progress on device"), tostring(count)),
+            value = _("View"), action = { kind = "current_reading" } } }
+        local next_book = self:nextVolumePromptEnabled() and nextOnDevice(records)
+        if next_book then
+            local item = next_book.item
+            local ready = item and Status.num(item.percent_finished) == 0 and Sidecar.bookExists(item.book_path)
+            rows[#rows + 1] = { title = _("Series next"),
+                secondary = T(_("%1 · Vol. %2"), next_book.series, tostring(next_book.index)),
+                value = ready and _("Open") or _("Details"), action = { kind = "series_next" } }
+        end
+        rows[#rows + 1] = { title = _("Quick Discover"), secondary = _("Search or filter my library"),
+            value = _("Browse"), action = { kind = "quick_discover" } }
+        local blocks = {}
+        if last then
+            local ratio = Status.clampPercentage(last.percent_finished)
+            local present = Sidecar.bookExists(last.book_path)
+            blocks[1] = { kind = "section", heading = { left = _("Last opened"), right = _("On device") }, rows = {
+                { kind = "reading", title = Sidecar.displayTitle(last), secondary = Status.str(last.authors),
+                  value = string.format("%d%%", math.floor(ratio * 100 + 0.5)), ratio = ratio,
+                  value_sub = present and _("Open book") or (last.book_id and _("Details") or _("Rescan")),
+                  cover_id = last.book_id, action = { kind = "last_opened" },
+                  hold_action = { kind = "reading_actions", entry = self:localOnlySession(last), local_path = present and last.book_path or nil } },
+            } }
+        end
+        blocks[#blocks + 1] = { kind = "list", rows = rows }
+        blocks[#blocks + 1] = { kind = "action_bar", buttons = {
+            { label = _("Library"), action = { kind = "library" } },
+            { label = _("More"), action = { kind = "overflow" } },
+        } }
+        self:showPage({ title = _("Lighthouse"), blocks = blocks }, inkPlan(), {
+            on_hold = function(action) self:showRowQuickActions(action) end,
+            on_action = function(action)
+                if action.kind == "last_opened" then self:openReadingCopy(last, last.book_path)
+                elseif action.kind == "current_reading" then self:showReading()
+                elseif action.kind == "quick_discover" then self:showSortFilterDialog(true)
+                elseif action.kind == "library" then self:openLibrary{ mode = "books", page = 1 }
+                elseif action.kind == "series_next" and self:nextVolumePromptEnabled() then
+                    local current = nextOnDevice(self:localRecordsWithLive())
+                    if not current or current.series ~= next_book.series or current.index ~= next_book.index then
+                        self:showHome()
+                    elseif not current.item or not next_book.item or current.item.book_path ~= next_book.item.book_path then
+                        self:openLibrary{ mode = "books", page = 1, query = current.series,
+                            title = current.series, series_name = current.series, sort = "series" }
+                    elseif Status.num(current.item.percent_finished) == 0 then
+                        self:openReadingCopy(current.item, current.item.book_path)
+                    else self:openBookDetails(current.item) end
+                end
+            end,
+        })
+    end)
+end
+
 --- Opens the unified native PageWidget Discover & Filter screen.
-function LightHouse:showSortFilterDialog()
+function LightHouse:showSortFilterDialog(quick)
     local state = self.library_state or {}
     local current_sort = VALID_SORTS[state.sort] and state.sort or self:defaultSort()
     local current_filter = Status.str(state.filter)
@@ -3914,6 +4063,26 @@ function LightHouse:showSortFilterDialog()
         query = current_query,
         recent_searches = self:recentSearches(),
     }, { labels = self:pageLabels() })
+
+    if quick then
+        plan = inkPlan()
+        model.title = _("Quick Discover")
+        model.header_actions = {}
+        model.footer = { left = _("My library") }
+        local filters, sorts, search, recent = unpack(model.blocks)
+        filters.cols = 2
+        search.buttons[1].label = _("Search titles or authors")
+        model.blocks = { search, filters }
+        if recent then
+            local available = plan.height - 2 * plan.pad - plan.header - plan.footer - plan.action_h
+                - 3 * plan.chip_h - 3 * plan.section_head - 5 * plan.section_gap - 8 * plan.hairline
+            plan.reading_h = plan.action_h
+            local cap = math.max(0, math.floor(available / (plan.reading_h + plan.hairline)))
+            while #recent.rows > cap do table.remove(recent.rows) end
+            model.blocks[#model.blocks + 1] = recent
+        end
+        model.blocks[#model.blocks + 1] = sorts
+    end
 
     local function popDiscoverAndOpen(opts)
         local stack = self:navStack()
@@ -3965,7 +4134,7 @@ function LightHouse:showSortFilterDialog()
 
     self:showLevel({ kind = "discover", key = "discover", surface = "page" }, function()
         self.library_state = nil
-        self.view_context = { kind = "discover" }
+        self.view_context = { kind = "discover", quick = quick }
         self:showPage(model, plan, { on_action = dispatch })
     end)
 end
@@ -5030,8 +5199,10 @@ function LightHouse:showReading(options)
     end
 
     local with_covers = self:coversEnabled()
-    local plan = self:libraryPlan(false)
-    local page_size = math.max(math.min(plan.rows, pageSize()), 1)
+    local plan = inkPlan()
+    local free = plan.height - 2 * plan.pad - plan.header - plan.footer - plan.subline_h - 3 * plan.hairline
+    local page_size = math.max(math.min(self:libraryPlan(false).rows,
+        math.floor(free / (plan.row_h + plan.hairline)), pageSize()), 1)
 
     local cached = (options.page ~= nil and not options.refresh) and self._reading_shelf or nil
     if not cached then
@@ -5040,6 +5211,13 @@ function LightHouse:showReading(options)
         local local_records = self:localRecordsWithLive(options.refresh == true)
 
         if #local_records == 0 then
+            if not online then
+                show_problem{
+                    title = _("Currently reading"), headline = _("No local reading progress"),
+                    actions = { retryAction(_("Rescan"), function() self:showReading{ refresh = true } end) },
+                }
+                return
+            end
             if not configured then
                 show_problem{
                     title = _("Currently reading"),
@@ -5047,10 +5225,6 @@ function LightHouse:showReading(options)
                     detail = describeError("not_configured"),
                     actions = { connectionAction(self) },
                 }
-                return
-            end
-            if not online then
-                NetworkMgr:willRerunWhenOnline(function() self:showReading(options) end)
                 return
             end
         end
@@ -5064,7 +5238,7 @@ function LightHouse:showReading(options)
 
         local shelf = self:mergeReadingShelf(sessions, local_records)
         if #shelf == 0 then
-            if not sessions then
+            if not sessions and online then
                 show_problem{
                     title = _("Currently reading"),
                     headline = errorHeadline(err),
@@ -5090,7 +5264,8 @@ function LightHouse:showReading(options)
 
         for session_index = 1, #shelf do
             local session = shelf[session_index]
-            local resolved_path = self:localBookPathFor(session) or Status.str(session.book_path)
+            local resolved_path = Status.str(session.book_path)
+            if resolved_path == "" then resolved_path = self:localBookPathFor(session) or "" end
             session.local_path = resolved_path ~= "" and resolved_path or nil
             session.has_local_file = resolved_path ~= "" and Sidecar.bookExists(resolved_path)
         end
@@ -5103,7 +5278,7 @@ function LightHouse:showReading(options)
         self._reading_shelf = cached
     end
 
-    if with_covers then
+    if with_covers and not cached.offline then
         local cover_ids = {}
         local first = (page - 1) * page_size + 1
         local last = math.min(page * page_size, #cached.shelf)
@@ -5138,9 +5313,9 @@ function LightHouse:showReading(options)
     local function dispatch(action)
         if type(action) ~= "table" then return end
         if action.kind == "open_book" then
-            self:openBookFile(action.path)
+            self:openReadingCopy(action.entry, action.path)
         elseif action.kind == "book" then
-            self:openBookDetails(action.entry)
+            self:openReadingCopy(action.entry, nil)
         elseif action.kind == "sync_missing_active" then
             self:syncMissingActiveBooks()
         elseif action.kind == "page" then

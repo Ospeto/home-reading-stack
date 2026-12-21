@@ -1494,7 +1494,7 @@
       aside,
       #filterDrawer,
       #bookDetailModal,
-      #urlModal,
+      #textModal,
       #uploadModal,
       #editModal,
       #guideModal,
@@ -1511,7 +1511,7 @@
       }
       #filterDrawer .ui-card,
       #bookDetailModal .ui-card,
-      #urlModal .ui-card,
+      #textModal .ui-card,
       #uploadModal .ui-card,
       #editModal .ui-card,
       #guideModal .ui-card,
@@ -1834,6 +1834,109 @@
       .\32xl\:grid-cols-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
     }
 
+
+    body { --paper:#f9f7f0; --ink:#152e2d; --sea:#145850; --quiet:#536360; --rule:#d8dbd2; --wash:#e6ebe0; --on-ink:white; background:var(--paper)!important; color:var(--ink)!important; }
+    body[data-night] { --paper:#112321; --ink:#f9f7f0; --sea:#a7ddc9; --quiet:#b9c9c1; --rule:#415651; --wash:#1e3935; --on-ink:#112321; }
+    body :focus-visible { outline:3px solid #c35b2a!important; outline-offset:2px; }
+    #shelfHeader { border-bottom:1px solid var(--rule); position:relative; z-index:40; }
+    #shelfBar,#shelfWorkspace { width:min(90%,1152px); margin:0 auto; }
+    #shelfWorkspace { padding:32px 0 90px; flex:1; }
+    #shelfBar,#shelfBrand,#shelfBar nav,#shelfTools,#catalogTools,#continueStory,#continuePages:not([hidden]) { display:flex; align-items:center; }
+    #shelfBar { gap:12px; min-height:82px; }
+    #shelfBrand { font:600 29px Georgia,serif; letter-spacing:-.035em; gap:9px; }
+    #shelfBrand svg { width:33px; }
+    #shelfBar nav { margin:auto; gap:36px; }
+    #shelfBar nav button { min-height:82px; font-size:15px; border-bottom:3px solid transparent; color:var(--quiet); }
+    body:has(#discoverView.hidden) #shelfHome, #shelfHeader #chip-discover[aria-selected=true] { color:var(--sea);border-color:var(--sea); }
+    #shelfHeader :is(button,summary),#shelfWorkspace :is(button,select),#sourceFeedGrid a,#filterDrawer :is(button,select),#uploadModal button,#textModal button { min-width:48px; min-height:48px; cursor:pointer; font:550 14px/1.35 system-ui,sans-serif; }
+    #shelfHeader #shelfAdd,#continueOpen,#sourceFeedGrid button[data-item],#discoverSourceControls button[aria-pressed=true] { border-radius:32px; padding:0 18px; color:var(--on-ink); background:var(--ink); }
+    #continueStory progress::-webkit-progress-bar { background:#c3cfc3; border-radius:4px; }
+    #continueStory progress::-webkit-progress-value { background:#196357; border-radius:4px; }
+    #libraryGridView .book-card-info p span,#libraryNotice button,#sourceFeedState button {color:var(--sea);}
+    #libraryGridView .book-card-info h4[lang=my],#sourceFeedGrid h3[lang=my],#continueStory h1[lang=my] {line-height:1.7;}
+    #libraryTableView,#discoverGrid>div:not(.col-span-full) {background:#152e2d;color:white;}
+    #libraryGridView .col-span-full,#sourceFeedGrid .col-span-full {background:var(--wash);color:var(--ink);}
+    #libraryGridView .col-span-full button {padding:0 12px;color:var(--sea);}
+    #shelfWorkspace #novelTools>div {max-width:100%;overflow:visible;white-space:normal;}
+    #shelfWorkspace #novelTools button {white-space:normal;}
+    #shelfMore { position:relative; }
+    #shelfMore summary { display:grid; place-items:center; list-style:none; letter-spacing:2px; }
+    #shelfMore summary::-webkit-details-marker {display:none}
+    #shelfMore>div { position:absolute; top:100%; right:0; padding:8px; width:180px; background:var(--paper); border:1px solid var(--rule); border-radius:16px; box-shadow:0 12px 24px #11232120; }
+    #shelfMore button { width:100%; background:none; border:none; color:var(--ink); }
+    #shelfMore svg { color:var(--sea); }
+    #shelfMore button:hover { background:var(--wash); }
+    #continueShelf { position:relative; isolation:isolate; overflow:hidden; background:var(--wash); border-radius:18px; margin-bottom:31px; }
+    #continueShelf .scene,#continueShelf:before { position:absolute; z-index:-1; right:0; top:0; height:100%; }
+    #continueShelf:before { content:''; width:100%; z-index:0; background:linear-gradient(90deg,var(--wash) 42%,transparent 70%); }
+    #continueStory { position:relative; gap:4%; padding:34px 5%; min-height:305px; }
+    #continueStory img { width:17%; max-width:172px; transform:rotate(-5deg); }
+    #continueStory>div { width:43%; overflow-wrap:anywhere; }
+    #continueStory strong { font:650 12px system-ui; letter-spacing:.15em; color:var(--sea); text-transform:uppercase; }
+    #continueStory h1,#shelfWorkspace h2 { font:400 32px/1.12 Georgia,serif; letter-spacing:-.035em; }
+    #continueStory h1 { font-size:clamp(35px,3.7vw,52px); margin:14px 0 4px; }
+    #continueStory p { display:flex; gap:12px; align-items:center; margin:15px 0 20px; max-width:235px; font-size:13px; }
+    #continueStory progress { width:70%; height:6px; accent-color:var(--sea); }
+    #continuePages { position:absolute; right:22px; bottom:20px; background:var(--paper); border-radius:32px; font-size:13px; }
+    #shelfTools,#catalogTools { gap:10px; margin-bottom:20px; }
+    #shelfWorkspace h2 { margin-right:auto; }
+    #shelfWorkspace input[type=text] { background:transparent; color:var(--ink); height:48px; font-size:14px; border:1px solid var(--rule); border-radius:40px; box-shadow:none; }
+    #shelfWorkspace input::placeholder { color:var(--quiet); }
+    #shelfWorkspace :is(#shelfSearch,#capsuleFilterBtn),#discoverSourceControls button { color:var(--ink); border:1px solid var(--rule); border-radius:32px; background:transparent; justify-content:center; }
+    #shelfWorkspace #capsuleFilterBtn svg { color:inherit; }
+    #headerSearchRow,#catalogTools>div { max-width:395px; }
+    #shelfSearch { display:none; }
+    #shelfCategories,#novelTools:not([hidden]),#novelTools>div {display:flex;flex-wrap:wrap;gap:6px;align-items:center;}
+    #novelTools>div { background:#152e2d; border-radius:16px; padding:5px; }
+    #novelTools #discoverFilterBtn {color:var(--ink);}
+    #shelfWorkspace #libraryGridView,#discoverGrid,#sourceFeedGrid,#discoverSourceControls { grid-template-columns:repeat(6,minmax(0,1fr))!important; gap:32px clamp(18px,2.3vw,32px)!important; }
+    #discoverSourceControls {display:grid; gap:8px!important;}
+    #discoverSourceControls button { white-space:normal; padding:4px!important; }
+    #discoverGrid,#sourceFeedGrid {grid-template-columns:repeat(5,minmax(0,1fr))!important;}
+    #sourceFeedState { color:var(--quiet); font-size:14px; border-top:1px solid var(--rule); margin-top:20px; padding:16px 0; }
+    #sourceFeedGrid>div:not(.col-span-full),#libraryGridView .book-card { padding:0; border:0; background:none; box-shadow:none; min-width:0; overflow-wrap:anywhere; }
+    #libraryGridView .book-cover-container,#sourceFeedGrid img,#continueStory img { aspect-ratio:2/3!important; object-fit:cover; border-radius:3px 7px 7px 3px; box-shadow:0 7px 12px #152e2d20,0 2px 3px #152e2d22; }
+    #libraryGridView .book-card-info h4,#sourceFeedGrid h3 { display:block; overflow:visible; color:var(--ink); font:600 18px/1.25 Georgia,serif; }
+    #libraryGridView .book-card-info p,#sourceFeedGrid>div>div:not([role]),#sourceFeedGrid .truncate span { color:var(--quiet); font-size:13px; white-space:normal; }
+    #sourceFeedGrid>div>div:first-of-type { color:var(--sea); font-weight:600; margin-bottom:6px; }
+    #sourceFeedGrid .flex.items-center {flex-direction:column; margin-top:auto;}
+    #sourceFeedGrid .flex.items-center>* {display:grid;place-items:center;width:100%;font-size:14px;}
+    #sourceFeedGrid a {color:var(--sea);}
+    #sourceFeedGrid [role=status] {color:#bd443c;font-size:14px;}
+    #shelfWorkspace [lang=my],#shelfWorkspace .book-card-info :lang(my) { line-height:1.7; text-transform:none; }
+    @media(max-width:1000px){
+      #shelfWorkspace #libraryGridView,#discoverGrid,#sourceFeedGrid {grid-template-columns:repeat(4,minmax(0,1fr))!important;}
+      #discoverSourceControls {grid-template-columns:repeat(3,minmax(0,1fr))!important;}
+    }
+    @media(max-width:760px){
+      #shelfWorkspace,#shelfBar { width:calc(100% - 36px); }
+      #shelfBar {flex-wrap:wrap; gap:0; padding-top:6px;}
+      #shelfBrand {font-size:24px;gap:6px;margin-right:auto;}
+      #shelfBrand svg {width:26px;}
+      #shelfHeader #shelfAdd {padding:0 12px;}
+      #shelfBar nav {order:3; flex-basis:100%;gap:0;}
+      #shelfBar nav button {flex:1;min-height:50px;}
+      #shelfWorkspace {padding-top:18px;}
+      #continueShelf {margin-bottom:19px;border-radius:14px;}
+      #continueStory {gap:6%;padding:24px 5% 96px;min-height:282px;}
+      #continueStory img {width:32%;}
+      #continueStory>div {width:62%;font-size:14px;}
+      #continueStory strong {font-size:10px;letter-spacing:.11em;}
+      #continueStory h1,#shelfWorkspace h2 {font-size:26px;}
+      #continueStory h1 {margin:7px 0 3px;}
+      #continueStory p {margin:9px 0 12px;}
+      #continueShelf .scene {height:159px;bottom:-20px;right:-26px;top:auto;max-width:none;}
+      #continueShelf:before {background:linear-gradient(180deg,var(--wash) 52%,transparent 84%),linear-gradient(105deg,var(--wash) 12%,transparent 88%);}
+      #continuePages {left:14px;bottom:12px;right:auto;}
+      #shelfTools,#catalogTools {flex-wrap:wrap;gap:6px;margin-bottom:14px;}
+      #catalogTools>div,#headerSearchRow {flex-basis:100%;order:4;max-width:none;}
+      #shelfSearch {display:grid;place-items:center;}
+      #headerSearchRow:not([data-expanded]) {display:none;}
+      #shelfWorkspace #libraryGridView {grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:22px 16px!important;}
+      #sourceFeedGrid,#discoverGrid,#discoverSourceControls {grid-template-columns:repeat(2,minmax(0,1fr))!important;}
+      #libraryGridView .book-card-info h4 {font-size:15px;}
+    }
+    @media(max-width:365px){#shelfBrand{font-size:20px} #shelfBrand svg{width:20px} #shelfWorkspace #libraryGridView {grid-template-columns:repeat(2,minmax(0,1fr))!important;}}
   </style>
 </head>
 <body class="bg-[#09090b] text-[#f4f4f5] antialiased min-h-screen flex flex-col font-sans selection:bg-zinc-800 selection:text-white pb-12 sm:pb-6" style="padding-bottom: max(1.5rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)));">
@@ -2158,30 +2261,20 @@
   </svg>
 
   <!-- DEDICATED MULTI-TIER MOBILE HEADER (TMA & DESKTOP) -->
-  <header class="sticky top-0 z-40 apple-material-header border-b border-white/10 px-3 sm:px-6 transition-all shrink-0" style="padding-top: max(0.6rem, env(safe-area-inset-top, 0px)); padding-bottom: 0.6rem;">
-    <div class="max-w-[1700px] mx-auto flex flex-col gap-2.5">
-      
-      <!-- Top Row (Brand & Actions). Wraps rather than overflows: at 390px the action cluster
-           drops to a second line instead of pushing Add past the viewport edge. -->
-      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <!-- Left: Clean, minimal brand typography with muted warm gold pastel accent -->
-        <div class="flex items-center gap-2.5 sm:gap-3 shrink-0">
-          <div class="w-8 h-8 rounded-full bg-amber-400/10 border border-amber-400/25 text-amber-300 flex items-center justify-center font-bold text-sm shadow-sm shrink-0">
-            <svg class="w-5 h-5"><use href="#icon-lighthouse"/></svg>
-          </div>
-          <div class="flex flex-col">
-            <span class="text-sm font-bold tracking-tight text-zinc-100">LightHouse</span>
-            <div class="hidden sm:flex items-center gap-1 text-[11px] text-zinc-500">
-              <button onclick="setFilter('all', null)" class="hover:text-amber-200/90 transition-colors cursor-pointer">Library</button>
-              <span>/</span>
-              <span id="breadcrumbCategory" class="text-zinc-400 truncate max-w-[140px]">All Books</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Right: Uniformly styled touch buttons (height 36px, rounded-full) -->
-        <div class="flex flex-wrap items-center justify-end gap-2 min-w-0 ml-auto">
-          <!-- Kindle USB Status Badge Pill (Shown when connected) -->
+  <header id="shelfHeader">
+    <div id="shelfBar">
+      <div id="shelfBrand"><svg viewBox="0 0 40 44" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<path d="M14 14h12l3 22H11ZM12 11l8-7 8 7ZM4 35q10-4 16 0t16 0M4 40q10-4 16 0t16 0" stroke="currentColor" stroke-width="2" fill="currentColor"/>
+<path d="M14 19h12l1 5H13Z" fill="#fff8eb"/>
+<path d="M2 9l7 3M38 9l-7 3M2 18l7-2M38 18l-7-2" stroke="#aa542c" stroke-width="2"/>
+</svg>Lighthouse</div>
+      <nav aria-label="Main">
+        <button id="shelfHome" onclick="switchView('library')">Bookshelf</button>
+        <button id="chip-discover" onclick="switchView('discover')" aria-selected="false">Discover</button>
+      </nav>
+      <button id="shelfAdd" onclick="openUploadModal()">＋ Add</button>
+      <details id="shelfMore"><summary aria-label="More">•••</summary>
+        <div onclick="this.parentElement.open=false">
           <button id="kindleStatusBtn" onclick="openKindleModal()" class="hidden h-9 px-3 rounded-full text-amber-300 hover:text-amber-200 bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/25 transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.96] shadow-sm backdrop-blur-md animate-pulse" title="Kindle Connected over USB">
             <svg class="w-4 h-4 text-amber-300"><use href="#icon-tablet"/></svg>
             <span id="kindleStatusLabel" class="text-xs font-semibold">Kindle</span>
@@ -2189,37 +2282,359 @@
           <!-- Storage & SSD Backup Button -->
           <button id="storageBtn" onclick="openStorageModal()" class="h-9 w-9 sm:w-auto sm:px-3.5 rounded-full text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.96] backdrop-blur-md shadow-sm" title="Storage & SSD Backup">
             <svg class="w-4 h-4 text-zinc-300"><use href="#icon-hard-drive"/></svg>
-            <span class="hidden md:inline text-xs font-medium">Backup</span>
+            <span class="text-xs font-medium">Backup</span>
           </button>
 
           <!-- Reading Statistics & Telemetry Button -->
           <button id="readingStatsBtn" onclick="openReadingStatsModal()" class="h-9 w-9 sm:w-auto sm:px-3.5 rounded-full text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.96] backdrop-blur-md shadow-sm" title="Reading Statistics, Heatmap & Library Health">
             <svg class="w-4 h-4 text-amber-400"><use href="#icon-chart-bar"/></svg>
-            <span class="hidden md:inline text-xs font-medium">Stats</span>
+            <span class="text-xs font-medium">Stats</span>
           </button>
 
           <!-- Guide Button: Neutral frosted glass pill -->
           <button onclick="openGuideModal()" class="h-9 w-9 sm:w-auto sm:px-3.5 rounded-full text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.96] backdrop-blur-md shadow-sm" title="KOReader & Manual">
             <svg class="w-4 h-4 text-zinc-300"><use href="#icon-book-open"/></svg>
-            <span class="hidden md:inline text-xs font-medium">Guide</span>
+            <span class="text-xs font-medium">Guide</span>
           </button>
-
-          <!-- Quick Link Ingest Button: Apple frosted glass pill -->
-          <button id="quickLinkBtn" onclick="openUrlModal()" class="h-9 px-3 sm:px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/15 text-white transition-all duration-150 flex items-center gap-1.5 cursor-pointer active:scale-[0.96] shadow-sm backdrop-blur-md" title="Ingest Web Article or Link (+ Link)">
-            <svg class="w-3.5 h-3.5 text-sky-400 shrink-0"><use href="#icon-link"/></svg>
-            <span>+ Link</span>
-          </button>
-
-          <!-- Add Button: Apple frosted glass pill -->
-          <button onclick="openUploadModal()" class="h-9 px-3.5 py-1.5 rounded-full text-xs font-semibold bg-white/15 hover:bg-white/20 border border-white/20 text-white transition-all duration-150 flex items-center gap-1.5 cursor-pointer active:scale-[0.96] shadow-sm backdrop-blur-md">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-            <span>Add</span>
-          </button>
+          <button onclick="togglePaperTheme()" id="themeSwitch">Dark theme</button>
         </div>
-      </div>
-
-      <!-- Second Row (Full-Width Search Bar). Hidden on Discover: that surface owns its own
-           catalogue search and a second, wider library search next to it read as one control. -->
+      </details>
+    </div>
+  </header>
+  <div id="shelfWorkspace">
+    <main>
+      <section data-purpose="library-grid-header">
+        <div id="continueShelf" hidden>
+          <svg class="scene" viewBox="0 0 620 290" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sky" x2="0" y2="1">
+<stop stop-color="#bdcec7"/>
+<stop offset=".7" stop-color="#fee4b9"/>
+</linearGradient>
+<linearGradient id="foam" x2="0" y2="1">
+<stop stop-color="#57918c"/>
+<stop offset="1" stop-color="#194e54"/>
+</linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0H620V290H0Z"/>
+<circle cx="326" cy="118" r="49" fill="#e89858"/>
+<path fill="#fff4d8" opacity=".68" d="M110 116l83-6 47 3 78-1-59 5-123 1ZM289 140l58-4 84 3-56 1-63 5ZM447 62l59-7 13 1 39-5 61 5-3 3ZM0 82l155-7-65 6Z"/>
+<g transform="translate(238 60) scale(0.85)" fill="#193f41">
+<path d="M0 3q10-2 16 4q5-8 16-7q-12 3-15 11Q11 5 0 3M-26 26q6-3 12 0q5-5 14-5q-8 2-13 9q-7-5-13-4M43 18q8-2 12 2q6-4 11-3l-11 7Z"/>
+</g>
+<g transform="translate(367 35) scale(0.42)" fill="#193f41">
+<path d="M0 3q10-2 16 4q5-8 16-7q-12 3-15 11Q11 5 0 3M-26 26q6-3 12 0q5-5 14-5q-8 2-13 9q-7-5-13-4M43 18q8-2 12 2q6-4 11-3l-11 7Z"/>
+</g>
+<path fill="#7b9e96" d="M0 141l70 12 38-4 26 8 42 5 28 11 43 4 17 9H0ZM620 133l-52 8-40 8-53 10-26 10-55 6-30 9H620Z"/>
+<path fill="url(#foam)" d="M0 183H620V290H0Z"/>
+<g fill="none" stroke="#dce8d4">
+<path stroke-width="0.4" opacity="0.58" d="M232 224l29 -1"/>
+<path stroke-width="2.0" opacity="0.40" d="M188 220l19 0"/>
+<path stroke-width="1.0" opacity="0.24" d="M254 282l33 1"/>
+<path stroke-width="0.9" opacity="0.30" d="M112 221l58 -1"/>
+<path stroke-width="0.8" opacity="0.57" d="M543 196l61 0"/>
+<path stroke-width="0.8" opacity="0.53" d="M390 208l67 1"/>
+<path stroke-width="1.4" opacity="0.60" d="M37 213l63 -1"/>
+<path stroke-width="1.9" opacity="0.27" d="M246 264l62 0"/>
+<path stroke-width="1.6" opacity="0.56" d="M301 220l43 1"/>
+<path stroke-width="2.1" opacity="0.26" d="M533 222l56 -1"/>
+<path stroke-width="1.6" opacity="0.80" d="M244 228l51 0"/>
+<path stroke-width="1.2" opacity="0.31" d="M130 242l46 1"/>
+<path stroke-width="1.1" opacity="0.62" d="M566 249l47 -1"/>
+<path stroke-width="1.0" opacity="0.34" d="M262 246l71 0"/>
+<path stroke-width="1.3" opacity="0.46" d="M282 255l23 1"/>
+<path stroke-width="1.3" opacity="0.48" d="M202 243l57 -1"/>
+<path stroke-width="1.0" opacity="0.47" d="M249 246l33 0"/>
+<path stroke-width="2.1" opacity="0.79" d="M347 288l71 1"/>
+<path stroke-width="0.9" opacity="0.40" d="M279 274l69 -1"/>
+<path stroke-width="1.9" opacity="0.30" d="M430 212l17 0"/>
+<path stroke-width="1.3" opacity="0.63" d="M451 270l13 1"/>
+<path stroke-width="1.1" opacity="0.65" d="M537 229l34 -1"/>
+<path stroke-width="1.8" opacity="0.35" d="M587 189l62 0"/>
+<path stroke-width="1.7" opacity="0.42" d="M445 215l38 1"/>
+<path stroke-width="1.2" opacity="0.49" d="M34 203l52 -1"/>
+<path stroke-width="0.6" opacity="0.43" d="M280 277l42 0"/>
+<path stroke-width="2.1" opacity="0.61" d="M20 226l31 1"/>
+<path stroke-width="1.2" opacity="0.54" d="M593 274l60 -1"/>
+<path stroke-width="2.0" opacity="0.74" d="M-7 184l40 0"/>
+<path stroke-width="0.4" opacity="0.76" d="M140 269l16 1"/>
+<path stroke-width="1.3" opacity="0.84" d="M233 225l45 -1"/>
+<path stroke-width="2.1" opacity="0.49" d="M345 267l50 0"/>
+<path stroke-width="1.6" opacity="0.78" d="M301 235l55 1"/>
+<path stroke-width="1.0" opacity="0.56" d="M501 245l8 -1"/>
+<path stroke-width="1.3" opacity="0.81" d="M286 224l66 0"/>
+<path stroke-width="1.9" opacity="0.76" d="M385 199l23 1"/>
+<path stroke-width="1.1" opacity="0.36" d="M505 200l43 -1"/>
+<path stroke-width="1.8" opacity="0.45" d="M319 263l19 0"/>
+<path stroke-width="1.7" opacity="0.65" d="M114 191l31 1"/>
+<path stroke-width="1.2" opacity="0.67" d="M36 275l21 -1"/>
+<path stroke-width="1.4" opacity="0.84" d="M388 265l70 0"/>
+<path stroke-width="1.8" opacity="0.55" d="M535 268l15 1"/>
+<path stroke-width="1.4" opacity="0.65" d="M530 258l35 -1"/>
+<path stroke-width="0.9" opacity="0.62" d="M31 186l38 0"/>
+<path stroke-width="2.0" opacity="0.33" d="M300 264l21 1"/>
+<path stroke-width="0.7" opacity="0.24" d="M241 225l54 -1"/>
+<path stroke-width="1.0" opacity="0.24" d="M409 264l13 0"/>
+<path stroke-width="1.6" opacity="0.75" d="M10 239l64 1"/>
+<path stroke-width="1.8" opacity="0.79" d="M370 266l62 -1"/>
+<path stroke-width="1.6" opacity="0.85" d="M75 186l47 0"/>
+<path stroke-width="0.4" opacity="0.24" d="M529 251l45 1"/>
+<path stroke-width="0.9" opacity="0.50" d="M216 241l43 -1"/>
+<path stroke-width="0.6" opacity="0.46" d="M326 205l46 0"/>
+<path stroke-width="2.1" opacity="0.72" d="M458 203l37 1"/>
+<path stroke-width="1.6" opacity="0.60" d="M310 212l50 -1"/>
+<path stroke-width="1.6" opacity="0.85" d="M85 227l45 0"/>
+<path stroke-width="0.8" opacity="0.42" d="M95 242l43 1"/>
+<path stroke-width="0.6" opacity="0.66" d="M448 208l56 -1"/>
+<path stroke-width="1.0" opacity="0.39" d="M402 284l24 0"/>
+<path stroke-width="1.7" opacity="0.82" d="M69 267l34 1"/>
+<path stroke-width="1.8" opacity="0.43" d="M31 194l39 -1"/>
+<path stroke-width="0.6" opacity="0.30" d="M360 278l14 0"/>
+<path stroke-width="1.4" opacity="0.35" d="M576 276l65 1"/>
+<path stroke-width="2.1" opacity="0.78" d="M210 195l18 -1"/>
+<path stroke-width="2.1" opacity="0.24" d="M574 240l48 0"/>
+<path stroke-width="0.8" opacity="0.47" d="M529 288l46 1"/>
+<path stroke-width="2.1" opacity="0.87" d="M363 190l61 -1"/>
+<path stroke-width="1.2" opacity="0.57" d="M54 288l61 0"/>
+<path stroke-width="0.6" opacity="0.39" d="M527 255l34 1"/>
+<path stroke-width="1.3" opacity="0.51" d="M222 256l32 -1"/>
+<path stroke-width="2.1" opacity="0.78" d="M510 221l46 0"/>
+<path stroke-width="0.5" opacity="0.28" d="M159 250l10 1"/>
+<path stroke-width="1.1" opacity="0.48" d="M234 222l54 -1"/>
+<path stroke-width="1.8" opacity="0.35" d="M103 254l57 0"/>
+<path stroke-width="1.7" opacity="0.42" d="M22 247l26 1"/>
+<path stroke-width="0.5" opacity="0.29" d="M473 260l23 -1"/>
+<path stroke-width="1.7" opacity="0.73" d="M323 221l45 0"/>
+<path stroke-width="0.6" opacity="0.47" d="M81 226l29 1"/>
+<path stroke-width="0.6" opacity="0.32" d="M469 202l57 -1"/>
+<path stroke-width="2.1" opacity="0.74" d="M410 239l59 0"/>
+<path stroke-width="1.1" opacity="0.82" d="M476 200l40 1"/>
+<path stroke-width="1.4" opacity="0.24" d="M9 239l28 -1"/>
+<path stroke-width="0.8" opacity="0.74" d="M24 284l69 0"/>
+<path stroke-width="1.2" opacity="0.81" d="M186 241l4 1"/>
+<path stroke-width="1.0" opacity="0.81" d="M196 188l6 -1"/>
+<path stroke-width="0.5" opacity="0.69" d="M299 266l44 0"/>
+<path stroke-width="1.1" opacity="0.83" d="M326 252l47 1"/>
+<path stroke-width="0.4" opacity="0.30" d="M475 204l18 -1"/>
+<path stroke-width="1.4" opacity="0.84" d="M196 234l69 0"/>
+<path stroke-width="0.9" opacity="0.40" d="M35 235l43 1"/>
+<path stroke-width="1.1" opacity="0.48" d="M558 264l46 -1"/>
+<path stroke-width="1.5" opacity="0.42" d="M599 267l34 0"/>
+<path stroke-width="2.1" opacity="0.38" d="M358 240l55 1"/>
+<path stroke-width="0.7" opacity="0.30" d="M584 199l48 -1"/>
+<path stroke-width="0.5" opacity="0.72" d="M85 263l15 0"/>
+<path stroke-width="1.5" opacity="0.37" d="M331 198l42 1"/>
+<path stroke-width="1.0" opacity="0.40" d="M480 201l26 -1"/>
+<path stroke-width="1.7" opacity="0.36" d="M451 259l55 0"/>
+<path stroke-width="1.2" opacity="0.37" d="M71 226l32 1"/>
+<path stroke-width="2.1" opacity="0.37" d="M594 204l45 -1"/>
+<path stroke-width="1.5" opacity="0.24" d="M27 216l46 0"/>
+<path stroke-width="1.2" opacity="0.28" d="M178 214l63 1"/>
+<path stroke-width="1.0" opacity="0.63" d="M29 265l49 -1"/>
+<path stroke-width="1.2" opacity="0.24" d="M288 227l33 0"/>
+<path stroke-width="2.0" opacity="0.23" d="M506 265l68 1"/>
+<path stroke-width="1.0" opacity="0.63" d="M532 188l7 -1"/>
+<path stroke-width="1.3" opacity="0.63" d="M19 223l6 0"/>
+<path stroke-width="1.9" opacity="0.80" d="M197 206l25 1"/>
+<path stroke-width="2.1" opacity="0.77" d="M431 284l33 -1"/>
+<path stroke-width="1.9" opacity="0.39" d="M339 241l35 0"/>
+<path stroke-width="1.4" opacity="0.80" d="M296 210l27 1"/>
+<path stroke-width="1.7" opacity="0.59" d="M161 273l36 -1"/>
+<path stroke-width="0.8" opacity="0.47" d="M451 271l60 0"/>
+<path stroke-width="1.9" opacity="0.65" d="M133 190l24 1"/>
+<path stroke-width="1.4" opacity="0.36" d="M57 219l15 -1"/>
+<path stroke-width="1.1" opacity="0.41" d="M278 212l9 0"/>
+<path stroke-width="0.7" opacity="0.84" d="M281 188l3 1"/>
+<path stroke-width="1.5" opacity="0.54" d="M320 249l27 -1"/>
+<path stroke-width="1.7" opacity="0.47" d="M539 264l23 0"/>
+<path stroke-width="1.3" opacity="0.62" d="M538 253l6 1"/>
+<path stroke-width="0.8" opacity="0.30" d="M70 259l48 -1"/>
+<path stroke-width="0.4" opacity="0.28" d="M575 239l30 0"/>
+<path stroke-width="2.0" opacity="0.27" d="M204 191l17 1"/>
+<path stroke-width="0.7" opacity="0.49" d="M157 266l49 -1"/>
+<path stroke-width="0.8" opacity="0.47" d="M-15 282l12 0"/>
+<path stroke-width="1.9" opacity="0.44" d="M587 207l64 1"/>
+<path stroke-width="0.8" opacity="0.54" d="M372 279l48 -1"/>
+<path stroke-width="0.5" opacity="0.85" d="M246 227l3 0"/>
+<path stroke-width="2.0" opacity="0.39" d="M379 201l47 1"/>
+<path stroke-width="0.4" opacity="0.62" d="M272 215l38 -1"/>
+<path stroke-width="0.7" opacity="0.35" d="M51 213l69 0"/>
+<path stroke-width="1.4" opacity="0.22" d="M359 200l12 1"/>
+<path stroke-width="2.1" opacity="0.36" d="M544 274l45 -1"/>
+<path stroke-width="0.7" opacity="0.30" d="M193 267l58 0"/>
+<path stroke-width="1.9" opacity="0.86" d="M147 271l38 1"/>
+<path stroke-width="1.6" opacity="0.65" d="M345 212l9 -1"/>
+<path stroke-width="2.0" opacity="0.86" d="M47 249l48 0"/>
+<path stroke-width="1.1" opacity="0.75" d="M135 241l4 1"/>
+<path stroke-width="0.8" opacity="0.45" d="M204 237l29 -1"/>
+<path stroke-width="1.0" opacity="0.78" d="M-10 250l59 0"/>
+<path stroke-width="1.2" opacity="0.24" d="M212 229l64 1"/>
+<path stroke-width="2.0" opacity="0.27" d="M332 263l61 -1"/>
+<path stroke-width="1.1" opacity="0.28" d="M391 284l45 0"/>
+<path stroke-width="2.0" opacity="0.44" d="M541 197l37 1"/>
+<path stroke-width="0.8" opacity="0.77" d="M514 198l41 -1"/>
+<path stroke-width="1.8" opacity="0.22" d="M73 285l15 0"/>
+<path stroke-width="1.1" opacity="0.53" d="M200 243l71 1"/>
+<path stroke-width="0.9" opacity="0.44" d="M204 201l12 -1"/>
+<path stroke-width="0.6" opacity="0.77" d="M232 202l19 0"/>
+<path stroke-width="0.7" opacity="0.79" d="M161 267l43 1"/>
+<path stroke-width="0.6" opacity="0.40" d="M253 203l39 -1"/>
+<path stroke-width="1.6" opacity="0.66" d="M182 209l69 0"/>
+<path stroke-width="1.8" opacity="0.81" d="M409 257l65 1"/>
+<path stroke-width="0.9" opacity="0.23" d="M266 198l67 -1"/>
+<path stroke-width="1.3" opacity="0.53" d="M47 233l9 0"/>
+<path stroke-width="0.9" opacity="0.44" d="M157 281l53 1"/>
+<path stroke-width="1.0" opacity="0.42" d="M330 187l47 -1"/>
+<path stroke-width="0.8" opacity="0.78" d="M263 197l43 0"/>
+<path stroke-width="0.9" opacity="0.63" d="M597 209l59 1"/>
+<path stroke-width="0.9" opacity="0.73" d="M363 232l61 -1"/>
+<path stroke-width="1.6" opacity="0.28" d="M147 235l35 0"/>
+<path stroke-width="1.9" opacity="0.55" d="M555 204l28 1"/>
+<path stroke-width="1.0" opacity="0.65" d="M124 266l11 -1"/>
+<path stroke-width="0.6" opacity="0.26" d="M238 262l69 0"/>
+<path stroke-width="0.7" opacity="0.70" d="M420 229l26 1"/>
+<path stroke-width="0.8" opacity="0.61" d="M118 204l68 -1"/>
+<path stroke-width="1.6" opacity="0.72" d="M77 205l52 0"/>
+<path stroke-width="0.6" opacity="0.25" d="M103 219l41 1"/>
+<path stroke-width="0.9" opacity="0.27" d="M522 279l12 -1"/>
+<path stroke-width="1.1" opacity="0.58" d="M200 287l30 0"/>
+<path stroke-width="1.3" opacity="0.73" d="M107 231l42 1"/>
+<path stroke-width="2.1" opacity="0.52" d="M24 202l36 -1"/>
+<path stroke-width="0.4" opacity="0.34" d="M48 284l69 0"/>
+<path stroke-width="0.7" opacity="0.39" d="M-4 230l3 1"/>
+<path stroke-width="1.3" opacity="0.45" d="M291 215l13 -1"/>
+<path stroke-width="1.3" opacity="0.80" d="M488 256l67 0"/>
+<path stroke-width="0.9" opacity="0.35" d="M353 185l9 1"/>
+<path stroke-width="1.9" opacity="0.77" d="M525 282l11 -1"/>
+<path stroke-width="1.1" opacity="0.29" d="M144 285l20 0"/>
+<path stroke-width="1.2" opacity="0.49" d="M339 204l48 1"/>
+<path stroke-width="1.3" opacity="0.24" d="M434 280l63 -1"/>
+<path stroke-width="0.4" opacity="0.26" d="M292 278l20 0"/>
+<path stroke-width="0.6" opacity="0.78" d="M177 284l23 1"/>
+<path stroke-width="0.6" opacity="0.78" d="M299 222l12 -1"/>
+<path stroke-width="0.9" opacity="0.46" d="M91 206l31 0"/>
+<path stroke-width="2.1" opacity="0.42" d="M270 199l57 1"/>
+<path stroke-width="0.7" opacity="0.65" d="M538 228l53 -1"/>
+<path stroke-width="0.8" opacity="0.58" d="M34 221l71 0"/>
+<path stroke-width="1.2" opacity="0.41" d="M263 227l49 1"/>
+<path stroke-width="2.0" opacity="0.80" d="M388 207l65 -1"/>
+<path stroke-width="2.1" opacity="0.55" d="M573 237l68 0"/>
+<path stroke-width="1.0" opacity="0.23" d="M39 205l25 1"/>
+<path stroke-width="1.3" opacity="0.76" d="M581 237l50 -1"/>
+<path stroke-width="1.8" opacity="0.55" d="M300 277l20 0"/>
+<path stroke-width="0.6" opacity="0.30" d="M311 230l67 1"/>
+<path stroke-width="1.4" opacity="0.57" d="M490 260l27 -1"/>
+<path stroke-width="1.1" opacity="0.51" d="M561 261l35 0"/>
+<path stroke-width="2.0" opacity="0.73" d="M275 257l14 1"/>
+<path stroke-width="0.8" opacity="0.60" d="M596 288l17 -1"/>
+<path stroke-width="1.2" opacity="0.28" d="M50 279l42 0"/>
+<path stroke-width="1.1" opacity="0.29" d="M233 254l67 1"/>
+<path stroke-width="0.9" opacity="0.48" d="M338 212l60 -1"/>
+<path stroke-width="1.5" opacity="0.31" d="M338 239l4 0"/>
+<path stroke-width="0.6" opacity="0.22" d="M141 287l21 1"/>
+<path stroke-width="1.3" opacity="0.79" d="M286 193l3 -1"/>
+<path stroke-width="1.9" opacity="0.59" d="M367 194l40 0"/>
+<path stroke-width="2.1" opacity="0.72" d="M280 207l57 1"/>
+<path stroke-width="0.4" opacity="0.80" d="M390 200l28 -1"/>
+<path stroke-width="0.7" opacity="0.70" d="M351 235l3 0"/>
+<path stroke-width="1.0" opacity="0.59" d="M353 262l63 1"/>
+<path stroke-width="1.1" opacity="0.84" d="M72 276l16 -1"/>
+<path stroke-width="0.6" opacity="0.45" d="M555 217l36 0"/>
+<path stroke-width="1.6" opacity="0.53" d="M148 242l51 1"/>
+<path stroke-width="1.5" opacity="0.36" d="M105 224l7 -1"/>
+<path stroke-width="1.2" opacity="0.51" d="M337 230l41 0"/>
+</g>
+<g transform="translate(300 0)" fill="none" stroke="#ffe6b0">
+<path stroke-width="0.9" opacity="0.65" d="M15 225l9 -1"/>
+<path stroke-width="1.4" opacity="0.77" d="M-12 255l3 0"/>
+<path stroke-width="1.1" opacity="0.86" d="M27 230l4 1"/>
+<path stroke-width="1.9" opacity="0.59" d="M-14 196l9 -1"/>
+<path stroke-width="2.0" opacity="0.64" d="M-2 261l9 0"/>
+<path stroke-width="1.3" opacity="0.47" d="M42 243l4 1"/>
+<path stroke-width="1.4" opacity="0.48" d="M45 276l4 -1"/>
+<path stroke-width="0.9" opacity="0.51" d="M14 268l8 0"/>
+<path stroke-width="1.6" opacity="0.80" d="M-11 266l4 1"/>
+<path stroke-width="0.4" opacity="0.48" d="M44 258l7 -1"/>
+<path stroke-width="0.8" opacity="0.62" d="M-12 244l7 0"/>
+<path stroke-width="1.3" opacity="0.62" d="M16 216l3 1"/>
+<path stroke-width="1.0" opacity="0.77" d="M15 202l3 -1"/>
+<path stroke-width="0.6" opacity="0.66" d="M5 215l8 0"/>
+<path stroke-width="2.1" opacity="0.53" d="M27 203l7 1"/>
+<path stroke-width="1.6" opacity="0.51" d="M28 231l4 -1"/>
+<path stroke-width="1.1" opacity="0.73" d="M15 201l6 0"/>
+<path stroke-width="2.1" opacity="0.74" d="M4 190l5 1"/>
+<path stroke-width="1.7" opacity="0.55" d="M10 241l8 -1"/>
+<path stroke-width="2.0" opacity="0.29" d="M-1 276l8 0"/>
+<path stroke-width="1.3" opacity="0.27" d="M15 225l5 1"/>
+<path stroke-width="0.5" opacity="0.61" d="M-12 222l6 -1"/>
+<path stroke-width="0.8" opacity="0.82" d="M8 184l5 0"/>
+<path stroke-width="0.9" opacity="0.52" d="M-4 190l3 1"/>
+<path stroke-width="0.8" opacity="0.77" d="M15 205l7 -1"/>
+<path stroke-width="1.1" opacity="0.75" d="M23 197l8 0"/>
+<path stroke-width="0.7" opacity="0.67" d="M12 244l9 1"/>
+<path stroke-width="0.6" opacity="0.78" d="M41 213l5 -1"/>
+<path stroke-width="0.6" opacity="0.56" d="M11 218l9 0"/>
+<path stroke-width="0.4" opacity="0.32" d="M-14 192l3 1"/>
+<path stroke-width="0.7" opacity="0.61" d="M38 199l4 -1"/>
+<path stroke-width="1.1" opacity="0.52" d="M44 265l7 0"/>
+<path stroke-width="1.1" opacity="0.87" d="M28 246l7 1"/>
+<path stroke-width="1.0" opacity="0.30" d="M-5 208l3 -1"/>
+<path stroke-width="1.6" opacity="0.75" d="M24 189l9 0"/>
+<path stroke-width="0.7" opacity="0.73" d="M29 191l8 1"/>
+<path stroke-width="1.5" opacity="0.45" d="M-4 276l6 -1"/>
+<path stroke-width="1.6" opacity="0.30" d="M5 254l3 0"/>
+<path stroke-width="1.5" opacity="0.37" d="M37 196l7 1"/>
+<path stroke-width="0.7" opacity="0.85" d="M-7 210l7 -1"/>
+<path stroke-width="1.6" opacity="0.47" d="M22 235l3 0"/>
+<path stroke-width="2.1" opacity="0.77" d="M-4 203l9 1"/>
+<path stroke-width="1.1" opacity="0.47" d="M-14 202l6 -1"/>
+<path stroke-width="1.4" opacity="0.28" d="M19 184l9 0"/>
+<path stroke-width="1.0" opacity="0.70" d="M2 212l7 1"/>
+<path stroke-width="0.6" opacity="0.69" d="M32 226l8 -1"/>
+<path stroke-width="1.3" opacity="0.44" d="M26 270l9 0"/>
+<path stroke-width="2.1" opacity="0.85" d="M-15 226l6 1"/>
+<path stroke-width="1.0" opacity="0.36" d="M25 260l6 -1"/>
+<path stroke-width="1.3" opacity="0.79" d="M-5 223l8 0"/>
+<path stroke-width="1.4" opacity="0.86" d="M44 269l3 1"/>
+<path stroke-width="1.5" opacity="0.50" d="M-15 215l9 -1"/>
+<path stroke-width="1.8" opacity="0.65" d="M44 272l3 0"/>
+<path stroke-width="1.9" opacity="0.79" d="M34 279l5 1"/>
+<path stroke-width="1.4" opacity="0.85" d="M20 272l3 -1"/>
+<path stroke-width="1.7" opacity="0.40" d="M25 244l6 0"/>
+<path stroke-width="1.1" opacity="0.45" d="M29 193l9 1"/>
+<path stroke-width="0.6" opacity="0.44" d="M30 211l9 -1"/>
+<path stroke-width="1.8" opacity="0.54" d="M-2 235l5 0"/>
+<path stroke-width="0.9" opacity="0.63" d="M36 277l8 1"/>
+</g>
+<path fill="#fff2cf" d="M265 181v20h-13zm2 2v18h9z"/>
+<path fill="#163f44" d="M249 202h31l-5 4h-21z"/>
+<g transform="translate(441 59)">
+<path fill="#fdf7db" d="M-9 35H9L21 148H-21Z"/>
+<path fill="#b9432b" d="M-12 60H12L14 80H-14Z M-16 103H16L18 122H-18Z"/>
+<path fill="#254641" opacity=".4" d="M4 35H9L21 148H6Z"/>
+<path fill="#143d3a" d="M-13 31H13L10 37H-10ZM-10 28V13H10V28ZM-14 13L0 2L14 13ZM-2 4V-4H1V4ZM-2 44H1V51H-2ZM-3 89H1V96H-3ZM-3 133H2V145H-3Z"/>
+<path stroke="#193c39" fill="none" d="M-15 31V23H15V31ZM-10 23V31M10 23V31M-17 29H17" stroke-width="1.8"/>
+<path fill="#ffe19f" d="M-7 15H-2V25H-7ZM0 15H5V25H0Z"/>
+</g>
+<path fill="#fcf1d2" d="M462 183h47v19h-47zM510 186h28v16h-28Z"/>
+<path fill="#b75034" d="M458 184l10-12h34l10 12zm49 3 9-9h17l9 9z"/>
+<path fill="#295756" d="M474 193h6v10h-6zm14-4h5v6h-5zm31 3h4v10h-4zM342 234l25-14 28-6 12-14 33-5 55 2 52-17 27-17 46-9V290H400Z"/>
+<path fill="#a19054" d="M372 220l36-21 25-5 56 3 32-3 28-16 71-27v9l-43 14-34 27-52 7-28-5-41-2Z"/>
+<path fill="#173e40" d="M299 290l36-11 27-24 27-3 20-22 57-7 50-17 46-17 58-6v107Z"/>
+<path fill="#49716a" d="M327 284l40-32 24-1 19-22 47-7-23 19 4-10-18 10-12 16-36 4zm167-54 44-26 25-17 57-6-62 18z"/>
+<path fill="#092e33" d="M411 290l28-16 19 1 17-21 27-1 22-24 49-4 19-20 28-1v86Z"/>
+</svg>
+          <div id="continueStory" aria-live="polite"></div>
+          <div id="continuePages">
+            <button aria-label="Previous book" onclick="pageContinue(-1)">←</button>
+            <span id="continueCount"></span>
+            <button aria-label="Next book" id="continueNext" onclick="pageContinue(1)">→</button>
+          </div>
+        </div>
+        <div id="libraryNotice" role="status"></div>
+        <div id="shelfTools">
+          <h2>My books</h2>
+          <button id="shelfSearch" aria-label="Search books" onclick="toggleShelfSearch()"><svg width="20" height="20"><use href="#icon-magnifying-glass"/></svg></button>
       <div id="headerSearchRow" class="w-full">
         <div class="relative flex items-center">
           <div class="absolute inset-y-0 left-0 pl-3.5 sm:pl-4 flex items-center pointer-events-none text-zinc-400">
@@ -2234,50 +2649,6 @@
           </div>
         </div>
       </div>
-
-      <!-- Third Row (visionOS Floating Island Capsule) -->
-      <nav class="visionos-nav-container w-full flex items-center justify-start sm:justify-center overflow-x-auto no-scrollbar py-1" aria-label="Library Navigation Capsule">
-        <div class="visionos-capsule inline-flex items-center bg-zinc-900/80 backdrop-blur-2xl border border-white/10 shadow-2xl rounded-full p-1.5 gap-1 shrink-0">
-          <div class="inline-flex items-center gap-1" role="tablist" aria-label="Library Filter Tabs">
-            <!-- All Volumes Tab -->
-            <button onclick="setFilter('all', null)" id="chip-all" role="tab" aria-selected="true" class="visionos-tab visionos-tab-all visionos-tab-active" title="All Volumes">
-              <span>All Volumes</span>
-              <span id="quickTotalBooks" class="visionos-badge">0</span>
-            </button>
-
-            <!-- Series Tab -->
-            <button onclick="setFilter('category', 'series')" id="chip-series" role="tab" aria-selected="false" class="visionos-tab visionos-tab-series" title="Series Collections">
-              <span>Series</span>
-            </button>
-
-            <!-- Reading Tab -->
-            <button onclick="setFilter('status', 'reading')" id="chip-reading" role="tab" aria-selected="false" class="visionos-tab visionos-tab-reading" title="Currently Reading">
-              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
-              <span>Reading</span>
-              <span id="quickReadingCount" class="visionos-badge visionos-badge-reading">0</span>
-            </button>
-
-            <!-- Discover Tab -->
-            <button onclick="switchView('discover')" id="chip-discover" role="tab" aria-selected="false" class="visionos-tab visionos-tab-discover" title="Discover Light Novels">
-              <span>Discover</span>
-              <span id="quickDiscoverBadge" class="visionos-badge visionos-badge-discover">Hot</span>
-            </button>
-
-            <!-- Subtle Vertical Divider -->
-            <div class="h-4 w-px bg-white/10 shrink-0 mx-0.5" aria-hidden="true"></div>
-
-            <!-- Light Novels Tab -->
-            <button onclick="setFilter('category', 'light_novels')" id="chip-ln" role="tab" aria-selected="false" class="visionos-tab visionos-tab-ln" title="Light Novels">
-              <span>Light Novels</span>
-            </button>
-
-            <!-- Burmese Literature Tab -->
-            <button onclick="setFilter('category', 'burmese')" id="chip-burmese" role="tab" aria-selected="false" class="visionos-tab visionos-tab-burmese" title="Burmese Literature">
-              <span>Burmese</span>
-            </button>
-          </div>
-
-          <!-- Filter Sheet Trigger Button -->
           <button onclick="openFilterDrawer()" id="capsuleFilterBtn" role="button" aria-haspopup="dialog" aria-label="Filter library" class="visionos-tab visionos-tab-filter" title="Open Filter Sheet">
             <svg class="w-3.5 h-3.5 text-zinc-300" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
               <line x1="4" y1="21" x2="4" y2="14"></line>
@@ -2294,61 +2665,8 @@
             <span id="capsuleFilterActiveBadge" class="hidden min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold bg-sky-400/30 text-sky-200 border border-sky-400/40 flex items-center justify-center font-mono leading-none shadow-sm">0</span>
           </button>
         </div>
-
-        <!-- Hidden Compatibility Elements for Facets & Secondary Chips -->
-        <div id="quickFilterCompat" class="hidden" aria-hidden="true">
-          <button onclick="setFilter('category', 'recently_added')" id="chip-recent">Recently Added</button>
-          <button onclick="setFilter('format', 'EPUB')" id="chip-epub">EPUB</button>
-          <button onclick="openFilterDrawer()" id="filterBtn"><span id="filterActiveBadge" class="hidden">0</span></button>
-          <div id="quickSeriesChips"></div>
-          <div id="quickFormatChips"></div>
-        </div>
-      </nav>
-
-    </div>
-  </header>
-
-  <!-- MAIN WORKSPACE: FULL-WIDTH CONTENT -->
-  <div class="w-full max-w-[1700px] mx-auto flex-1 flex flex-col min-h-0">
-
-    <!-- MAIN CONTENT -->
-    <main class="flex-1 flex flex-col p-3 sm:p-6 min-w-0 w-full">
-      
-      <!-- Content Header -->
-      <div class="pb-3 sm:pb-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/5 mb-4 shrink-0" data-purpose="library-grid-header">
-        <div class="flex items-baseline gap-3 min-w-0">
-          <h2 id="contentHeaderTitle" class="tracking-optical-display text-base sm:text-lg font-semibold text-white leading-tight truncate max-w-sm sm:max-w-md">All Books</h2>
-          <span id="contentHeaderSubtitle" class="text-xs text-neutral-500 font-normal shrink-0">0 volumes</span>
-        </div>
-        <div class="flex flex-wrap items-center gap-2.5 sm:gap-4 text-xs text-neutral-400 shrink-0">
-          <!-- Language Shelf Filter -->
-          <div id="languageShelfFilter" class="flex items-center bg-white/5 p-0.5 rounded-lg border border-white/5 text-[11px]">
-            <button onclick="setLanguageShelf('all')" id="langShelf-all" class="px-2 py-0.5 rounded bg-white/10 text-white font-medium transition-colors cursor-pointer" title="All Languages">All</button>
-            <button onclick="setLanguageShelf('my')" id="langShelf-my" class="px-2 py-0.5 rounded text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer" title="Burmese Books">Burmese</button>
-            <button onclick="setLanguageShelf('en')" id="langShelf-en" class="px-2 py-0.5 rounded text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer" title="English Books">English</button>
-            <button onclick="setLanguageShelf('other')" id="langShelf-other" class="px-2 py-0.5 rounded text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer" title="Other Languages">Other</button>
-          </div>
-
-          <div class="flex items-center gap-2">
-            <span class="text-neutral-500 text-xs hidden sm:inline">Sort:</span>
-            <select id="sortSelect" onchange="syncSort(this.value)" class="bg-white/5 border border-white/10 rounded-lg text-xs text-neutral-300 focus:outline-none cursor-pointer px-2 py-1">
-              <option value="recent">Recent</option>
-              <option value="series">Volume</option>
-              <option value="progress">Progress</option>
-              <option value="title">Title (A-Z)</option>
-              <option value="author">Author (A-Z)</option>
-            </select>
-          </div>
-          <div class="flex items-center bg-white/5 p-0.5 rounded-lg border border-white/5">
-            <button onclick="setViewMode('grid')" id="gridBtn" class="p-1 rounded bg-white/10 text-white cursor-pointer" title="Grid View">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect height="7" rx="1" width="7" x="3" y="3"></rect><rect height="7" rx="1" width="7" x="14" y="3"></rect><rect height="7" rx="1" width="7" x="14" y="14"></rect><rect height="7" rx="1" width="7" x="3" y="14"></rect></svg>
-            </button>
-            <button onclick="setViewMode('table')" id="tableBtn" class="p-1 rounded text-neutral-500 hover:text-neutral-300 transition-colors cursor-pointer" title="List View">
-              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="8" x2="21" y1="6" y2="6"></line><line x1="8" x2="21" y1="12" y2="12"></line><line x1="8" x2="21" y1="18" y2="18"></line><line x1="3" x2="3.01" y1="6" y2="6"></line><line x1="3" x2="3.01" y1="12" y2="12"></line><line x1="3" x2="3.01" y1="18" y2="18"></line></svg>
-            </button>
-          </div>
-        </div>
-      </div>
+        <div hidden><span id="breadcrumbCategory"></span><span id="contentHeaderTitle"></span><span id="contentHeaderSubtitle"></span></div>
+      </section>
 
       <!-- Hidden Compatibility Counters -->
       <div class="hidden">
@@ -2382,14 +2700,19 @@
 
       <!-- DISCOVER SHELF (TRENDING & NEW RELEASES) -->
       <div id="discoverView" class="hidden flex-1 flex flex-col space-y-3 w-full">
-        <!-- Discover chrome is two rows, not four.
-             Row 1: the feed tabs, one merged source+status segmented control, and the feed state in
-             words. Genre and sort live in the shared filter drawer (Discover mode) so Discover does
-             not own a second filter idiom, and the library capsule's Filters button stops looking
-             inert here. The global library search row is hidden while Discover is active, which is
-             what makes the search below the only search on the surface. -->
-        <div class="flex flex-col gap-2 pb-2 border-b border-white/5">
-          <div class="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        <div id="catalogTools">
+          <h2>Discover</h2>
+            <div class="relative flex-1 min-w-0">
+              <svg class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"><use href="#icon-magnifying-glass"/></svg>
+              <input type="text" id="discoverSearchInput" oninput="handleDiscoverSearch(this.value)" aria-label="Search this catalog" placeholder="Search this catalog…"
+                class="w-full h-9 pl-8 pr-8 bg-zinc-950/80 border border-white/10 rounded-xl text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-amber-400/50 transition-colors">
+              <button id="discoverSearchClearBtn" onclick="clearDiscoverSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 cursor-pointer">
+                <svg class="w-3 h-3"><use href="#icon-xmark"/></svg>
+              </button>
+            </div>
+        </div>
+        <div id="discoverSourceControls"></div>
+        <div id="novelTools" hidden>
             <div class="edge-fade-tabs inline-flex items-center bg-zinc-900/90 border border-white/10 rounded-full p-1 shadow-lg gap-1 max-w-full overflow-x-auto no-scrollbar" role="tablist" aria-label="Discover Feeds">
               <button onclick="switchDiscoverTab('trending')" id="discoverTabTrending" role="tab" aria-selected="true" class="discover-tab discover-tab-active px-3.5 py-1.5 rounded-full text-xs font-bold transition-all duration-150 flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.96]" title="Browse Trending Light Novels">
                 <span>Trending</span>
@@ -2407,13 +2730,7 @@
 
             <!-- Source and library status, merged into one control in the tab row -->
             <div id="discoverScopeControl" class="edge-fade-scope flex items-center gap-1 bg-zinc-950/80 border border-white/10 rounded-full p-1 text-xs max-w-full overflow-x-auto no-scrollbar" role="group" aria-label="Discover source and library status filters">
-              <span class="hidden sm:inline pl-1.5 pr-0.5 text-[10px] font-semibold text-zinc-500 shrink-0">Source</span>
-              <button onclick="setDiscoverSourceFilter('all')" id="discoverSource-all" aria-pressed="true" class="px-2.5 py-1 rounded-full bg-white/15 text-white font-semibold transition-all cursor-pointer active:scale-[0.96] shrink-0">All</button>
-              <span id="discoverSourceControls" class="inline-flex items-center gap-1 shrink-0">
-                <button onclick="setDiscoverSourceFilter('lnori')" id="discoverSource-lnori" aria-pressed="false" class="px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0">Lnori</button>
-                <button onclick="setDiscoverSourceFilter('elscione')" id="discoverSource-elscione" aria-pressed="false" class="px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0">Elsci.one</button>
-              </span>
-              <span class="hidden sm:block w-px h-4 bg-white/10 mx-0.5 shrink-0" aria-hidden="true"></span>
+              <button onclick="setDiscoverSourceFilter('all')" id="discoverSource-all" aria-pressed="true" class="px-2.5 py-1 rounded-full bg-white/15 text-white font-semibold transition-all cursor-pointer active:scale-[0.96] shrink-0">All novels</button>
               <span class="hidden sm:inline pl-1 pr-0.5 text-[10px] font-semibold text-zinc-500 shrink-0">Library</span>
               <button onclick="setDiscoverStatusFilter('all')" id="discoverStatus-all" aria-pressed="true" class="px-2.5 py-1 rounded-full bg-white/15 text-white font-semibold transition-all cursor-pointer active:scale-[0.96] shrink-0">All</button>
               <button onclick="setDiscoverStatusFilter('ready')" id="discoverStatus-ready" aria-pressed="false" class="px-2.5 py-1 rounded-full text-zinc-400 hover:text-white transition-all cursor-pointer active:scale-[0.96] shrink-0">Available</button>
@@ -2427,18 +2744,6 @@
               <span id="discoverFeedStatus" class="truncate">Checking sources...</span>
               <button id="discoverFeedVerifyBtn" onclick="loadDiscoverFeed(true)" class="hidden px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-200 border border-amber-400/30 text-[10px] font-semibold cursor-pointer active:scale-[0.96] shrink-0">Retry</button>
             </div>
-          </div>
-
-          <!-- The one search row. It searches the Discover catalogue only, and says so. -->
-          <div class="flex items-center gap-2">
-            <div class="relative flex-1 min-w-0">
-              <svg class="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"><use href="#icon-magnifying-glass"/></svg>
-              <input type="text" id="discoverSearchInput" oninput="handleDiscoverSearch(this.value)" placeholder="Search the Discover catalogue, not your library..."
-                class="w-full h-9 pl-8 pr-8 bg-zinc-950/80 border border-white/10 rounded-xl text-xs text-zinc-200 placeholder-zinc-500 focus:outline-none focus:border-amber-400/50 transition-colors">
-              <button id="discoverSearchClearBtn" onclick="clearDiscoverSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 hover:text-zinc-300 cursor-pointer">
-                <svg class="w-3 h-3"><use href="#icon-xmark"/></svg>
-              </button>
-            </div>
             <button id="discoverFilterBtn" onclick="openFilterDrawer('discover')" aria-haspopup="dialog" class="h-9 px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-zinc-300 hover:text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer active:scale-[0.96] transition-colors shrink-0" title="Discover filters: genre and sort">
               <svg class="w-3.5 h-3.5 text-zinc-400" fill="none" stroke="currentColor" stroke-width="1.75" viewBox="0 0 24 24">
                 <line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line>
@@ -2448,7 +2753,6 @@
               <span>Filters</span>
               <span id="discoverFilterActiveBadge" class="hidden min-w-[16px] h-4 px-1 rounded-full text-[9px] font-bold bg-amber-400/30 text-amber-200 border border-amber-400/40 items-center justify-center font-mono leading-none">0</span>
             </button>
-          </div>
         </div>
 
         <!-- Dynamic on-demand public source feed (EPUB & discovery catalogs) -->
@@ -2535,6 +2839,70 @@
 
         <!-- Library mode: the filters that describe books you already own. -->
         <div id="drawerLibrarySections" class="space-y-5">
+          <div id="shelfCategories">
+            <!-- All Volumes Tab -->
+            <button onclick="setFilter('all', null)" id="chip-all" role="tab" aria-selected="true" class="visionos-tab visionos-tab-all visionos-tab-active" title="All Volumes">
+              <span>All Volumes</span>
+              <span id="quickTotalBooks" class="visionos-badge">0</span>
+            </button>
+
+            <!-- Series Tab -->
+            <button onclick="setFilter('category', 'series')" id="chip-series" role="tab" aria-selected="false" class="visionos-tab visionos-tab-series" title="Series Collections">
+              <span>Series</span>
+            </button>
+
+            <!-- Reading Tab -->
+            <button onclick="setFilter('status', 'reading')" id="chip-reading" role="tab" aria-selected="false" class="visionos-tab visionos-tab-reading" title="Currently Reading">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+              <span>Reading</span>
+              <span id="quickReadingCount" class="visionos-badge visionos-badge-reading">0</span>
+            </button>
+            <!-- Light Novels Tab -->
+            <button onclick="setFilter('category', 'light_novels')" id="chip-ln" role="tab" aria-selected="false" class="visionos-tab visionos-tab-ln" title="Light Novels">
+              <span>Light Novels</span>
+            </button>
+
+            <!-- Burmese Literature Tab -->
+            <button onclick="setFilter('category', 'burmese')" id="chip-burmese" role="tab" aria-selected="false" class="visionos-tab visionos-tab-burmese" title="Burmese Literature">
+              <span>Burmese</span>
+            </button>
+          </div>
+        <!-- Hidden Compatibility Elements for Facets & Secondary Chips -->
+        <div id="quickFilterCompat" class="hidden" aria-hidden="true">
+          <button onclick="setFilter('category', 'recently_added')" id="chip-recent">Recently Added</button>
+          <button onclick="setFilter('format', 'EPUB')" id="chip-epub">EPUB</button>
+          <button onclick="openFilterDrawer()" id="filterBtn"><span id="filterActiveBadge" class="hidden">0</span></button>
+          <div id="quickSeriesChips"></div>
+          <div id="quickFormatChips"></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 sm:gap-4 text-xs text-neutral-400 shrink-0">
+          <!-- Language Shelf Filter -->
+          <div id="languageShelfFilter" class="flex items-center bg-white/5 p-0.5 rounded-lg border border-white/5 text-[11px]">
+            <button onclick="setLanguageShelf('all')" id="langShelf-all" class="px-2 py-0.5 rounded bg-white/10 text-white font-medium transition-colors cursor-pointer" title="All Languages">All</button>
+            <button onclick="setLanguageShelf('my')" id="langShelf-my" class="px-2 py-0.5 rounded text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer" title="Burmese Books">Burmese</button>
+            <button onclick="setLanguageShelf('en')" id="langShelf-en" class="px-2 py-0.5 rounded text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer" title="English Books">English</button>
+            <button onclick="setLanguageShelf('other')" id="langShelf-other" class="px-2 py-0.5 rounded text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer" title="Other Languages">Other</button>
+          </div>
+
+          <div class="flex items-center gap-2">
+            <span class="text-neutral-500 text-xs hidden sm:inline">Sort:</span>
+            <select id="sortSelect" onchange="syncSort(this.value)" class="bg-white/5 border border-white/10 rounded-lg text-xs text-neutral-300 focus:outline-none cursor-pointer px-2 py-1">
+              <option value="recent">Recent</option>
+              <option value="series">Volume</option>
+              <option value="progress">Progress</option>
+              <option value="title">Title (A-Z)</option>
+              <option value="author">Author (A-Z)</option>
+            </select>
+          </div>
+          <div class="flex items-center bg-white/5 p-0.5 rounded-lg border border-white/5">
+            <button onclick="setViewMode('grid')" id="gridBtn" class="p-1 rounded bg-white/10 text-white cursor-pointer" title="Grid View">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><rect height="7" rx="1" width="7" x="3" y="3"></rect><rect height="7" rx="1" width="7" x="14" y="3"></rect><rect height="7" rx="1" width="7" x="14" y="14"></rect><rect height="7" rx="1" width="7" x="3" y="14"></rect></svg>
+            </button>
+            <button onclick="setViewMode('table')" id="tableBtn" class="p-1 rounded text-neutral-500 hover:text-neutral-300 transition-colors cursor-pointer" title="List View">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><line x1="8" x2="21" y1="6" y2="6"></line><line x1="8" x2="21" y1="12" y2="12"></line><line x1="8" x2="21" y1="18" y2="18"></line><line x1="3" x2="3.01" y1="6" y2="6"></line><line x1="3" x2="3.01" y1="12" y2="12"></line><line x1="3" x2="3.01" y1="18" y2="18"></line></svg>
+            </button>
+          </div>
+        </div>
           <!-- Active Filter Badge -->
           <div id="activeFilterBox" class="hidden px-3 py-2.5 rounded-xl bg-sky-950/40 border border-sky-800/50 space-y-1.5">
             <div class="flex items-center justify-between">
@@ -2780,90 +3148,18 @@
     </div>
   </div>
 
-  <!-- URL ARTICLE INGESTION MODAL -->
-  <div id="urlModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target === this) closeUrlModal()">
+  <div id="textModal" class="hidden fixed inset-0 z-50 bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4" onclick="if(event.target === this) closeTextModal()">
     <div class="ui-card apple-material-modal w-full sm:max-w-lg rounded-t-2xl sm:rounded-xl p-5 border border-[#23232a] space-y-4 shadow-2xl">
       
       <div class="flex items-center justify-between">
         <h3 class="tracking-optical-display text-sm font-bold text-white flex items-center gap-2 leading-tight">
-          <svg class="w-4 h-4 text-sky-400"><use href="#icon-globe"/></svg> Ingest Web Articles (Read Later EPUB)
+          <svg class="w-4 h-4 text-sky-400"><use href="#icon-file-pen"/></svg> Text / Markdown
         </h3>
-        <button onclick="closeUrlModal()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[#18181f] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer active:scale-[0.98] transition-transform duration-150" title="Close">
+        <button onclick="closeTextModal()" class="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-[#18181f] text-zinc-400 hover:text-white flex items-center justify-center cursor-pointer active:scale-[0.98] transition-transform duration-150" title="Close">
           <svg class="w-4 h-4"><use href="#icon-xmark"/></svg>
         </button>
       </div>
-
-      <!-- Tab Switcher: Web URL vs Paste Text / Markdown -->
-      <div class="flex items-center gap-1 p-1 bg-white/5 rounded-xl border border-white/5">
-        <button type="button" id="urlModalTabUrl" onclick="switchUrlModalTab('url')" class="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer bg-white/10 text-white shadow-sm flex items-center justify-center gap-1.5 active:scale-[0.98]">
-          <svg class="w-3.5 h-3.5 text-sky-400"><use href="#icon-globe"/></svg>
-          <span>Web URL</span>
-        </button>
-        <button type="button" id="urlModalTabText" onclick="switchUrlModalTab('text')" class="flex-1 min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer text-zinc-400 hover:text-zinc-200 flex items-center justify-center gap-1.5 active:scale-[0.98]">
-          <svg class="w-3.5 h-3.5 text-amber-400"><use href="#icon-file-pen"/></svg>
-          <span>Paste Text / Markdown</span>
-        </button>
-      </div>
-
-      <!-- PANE 1: URL INGESTION -->
-      <div id="urlIngestPane" class="space-y-4">
-        <p class="text-xs text-[#a1a1aa] leading-relaxed">
-          Paste article, essay, or reading list URLs. LightHouse cleans and extracts the text, formats it with comfortable Kindle typography, converts it to an EPUB, and syncs to your library and KOReader.
-        </p>
-
-        <!-- Segmented Mode Control: Single Link vs Batch Links -->
-        <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-zinc-950/80 border border-zinc-800/80">
-          <button type="button" id="urlModeSingleBtn" onclick="setUrlIngestMode('single')" class="py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 bg-sky-400 text-zinc-950 shadow-sm cursor-pointer">
-            <svg class="w-3.5 h-3.5"><use href="#icon-link"/></svg>
-            <span>Single Link</span>
-          </button>
-          <button type="button" id="urlModeBatchBtn" onclick="setUrlIngestMode('batch')" class="py-1.5 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-all flex items-center justify-center gap-1.5 cursor-pointer">
-            <svg class="w-3.5 h-3.5"><use href="#icon-list"/></svg>
-            <span>Batch Links</span>
-          </button>
-        </div>
-
-        <form id="urlIngestForm" novalidate onsubmit="handleUrlIngest(event)" class="space-y-3">
-          <!-- Single URL Input Container -->
-          <div id="urlSingleInputContainer">
-            <label for="articleUrlInput" class="block text-[11px] font-semibold text-zinc-300 mb-1.5">Article Web URL</label>
-            <div class="relative">
-              <svg class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"><use href="#icon-link"/></svg>
-              <input type="text" inputmode="url" id="articleUrlInput" placeholder="https://example.com/article... or obsidian://open?..."
-                class="w-full h-11 min-h-[44px] pl-9 pr-3 py-2.5 bg-[#18181f] border border-[#23232a] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-sky-400 transition-colors">
-            </div>
-          </div>
-
-          <!-- Batch URLs Textarea Container -->
-          <div id="urlBatchInputContainer" class="hidden space-y-1.5">
-            <div class="flex items-center justify-between">
-              <label for="articleUrlsTextarea" class="block text-[11px] font-semibold text-zinc-300">Article Web URLs <span class="text-zinc-500 font-normal">(One per line)</span></label>
-              <span id="batchUrlCountBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400">0 links detected</span>
-            </div>
-            <div class="relative">
-              <textarea id="articleUrlsTextarea" rows="4" placeholder="https://example.com/article-1&#10;https://example.com/article-2&#10;https://example.com/article-3"
-                oninput="updateBatchUrlCountBadge()"
-                class="w-full p-3 bg-[#18181f] border border-[#23232a] rounded-xl text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-sky-400 transition-colors resize-y min-h-[100px] font-mono text-[11px] leading-relaxed"></textarea>
-            </div>
-            <div class="text-[10px] text-zinc-500 flex items-center justify-between px-0.5">
-              <span>Empty lines and comment lines (<code class="text-zinc-400">#</code>) are ignored.</span>
-            </div>
-          </div>
-
-          <div id="urlIngestStatus" class="hidden text-xs p-3.5 rounded-xl border space-y-2"></div>
-
-          <div class="flex items-center justify-end gap-2 pt-2">
-            <button type="button" id="urlCancelBtn" onclick="closeUrlModal()" class="min-h-[44px] px-4 py-2.5 bg-[#18181f] hover:bg-zinc-800 text-zinc-300 text-xs font-semibold rounded-xl border border-[#23232a] cursor-pointer active:scale-[0.98] transition-all duration-150">Cancel</button>
-            <button type="submit" id="urlIngestBtn" class="min-h-[44px] px-4 py-2.5 bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs rounded-xl shadow-sm transition-all duration-150 flex items-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50">
-              <svg class="w-4 h-4 text-zinc-950"><use href="#icon-file-arrow-down"/></svg>
-              <span id="urlIngestBtnLabel">Convert &amp; Ingest</span>
-            </button>
-          </div>
-        </form>
-      </div>
-
-      <!-- PANE 2: PASTE TEXT / MARKDOWN INGESTION -->
-      <div id="textIngestPane" class="hidden space-y-4">
+      <div id="textIngestPane" class="space-y-4">
         <p class="text-xs text-[#a1a1aa] leading-relaxed">
           Paste article content or markdown directly for paywalled newsletters, gated posts, or offline notes. LightHouse formats it into a clean serif Kindle EPUB with typographic cover.
         </p>
@@ -2891,7 +3187,7 @@
           <div id="textIngestStatus" class="hidden text-xs p-3.5 rounded-xl border space-y-2"></div>
 
           <div class="flex items-center justify-end gap-2 pt-2">
-            <button type="button" onclick="closeUrlModal()" class="min-h-[44px] px-4 py-2.5 bg-[#18181f] hover:bg-zinc-800 text-zinc-300 text-xs font-semibold rounded-xl border border-[#23232a] cursor-pointer active:scale-[0.98] transition-all duration-150">Cancel</button>
+            <button type="button" onclick="closeTextModal()" class="min-h-[44px] px-4 py-2.5 bg-[#18181f] hover:bg-zinc-800 text-zinc-300 text-xs font-semibold rounded-xl border border-[#23232a] cursor-pointer active:scale-[0.98] transition-all duration-150">Cancel</button>
             <button type="submit" id="textIngestBtn" class="min-h-[44px] px-4 py-2.5 bg-white hover:bg-zinc-200 text-zinc-950 font-bold text-xs rounded-xl shadow-sm transition-all duration-150 flex items-center gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50">
               <svg class="w-4 h-4 text-zinc-950"><use href="#icon-file-arrow-down"/></svg>
               <span>Ingest Text</span>
@@ -2925,7 +3221,7 @@
              The cover is a fixed 88px at phone width so it can never take the text column. -->
         <div class="flex items-start gap-3">
           <div class="relative w-[88px] sm:w-32 shrink-0 aspect-[2/3] rounded-lg overflow-hidden shadow-lg border border-white/10 bg-zinc-900 book-spine-effect">
-            <img id="discoverModalCover" src="" alt="Cover" class="w-full h-full object-cover object-top rounded-xl bg-zinc-950" onerror="this.onerror=null; this.src=generateFallbackCoverSvg(this.alt);">
+            <img id="discoverModalCover" alt="Cover" class="w-full h-full object-cover object-top rounded-xl bg-zinc-950" onerror="this.onerror=null; this.src=generateFallbackCoverSvg(this.alt);">
             <div id="discoverModalStatusBadge" class="absolute top-1.5 left-1.5 flex items-center gap-1 max-w-full"></div>
           </div>
 
@@ -3055,37 +3351,7 @@
         </button>
       </div>
 
-      <!-- Telegram Ingestion Banner -->
-      <div class="p-3.5 rounded-xl bg-[#18181f] border border-[#23232a] flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center text-xs shrink-0">
-            <svg class="w-4 h-4 text-sky-400"><use href="#icon-telegram"/></svg>
-          </div>
-          <div>
-            <div class="text-xs font-bold text-white">Telegram Ingestion Bot Active</div>
-            <div class="text-[10px] text-[#a1a1aa]">Send files or paste article URLs directly on Telegram.</div>
-          </div>
-        </div>
-        <a href="https://t.me/saroat_ospeto_bot" target="_blank" class="min-h-[36px] px-3 py-2 bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-bold rounded-lg transition-all active:scale-[0.98] shrink-0 flex items-center">
-          Open Bot
-        </a>
-      </div>
-
-      <!-- Web Article Read Later Quick Action -->
-      <div class="p-3.5 rounded-xl bg-[#18181f] border border-[#23232a] flex items-center justify-between gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="w-8 h-8 rounded-lg bg-sky-500/20 text-sky-400 flex items-center justify-center text-xs shrink-0">
-            <svg class="w-4 h-4 text-sky-400"><use href="#icon-globe"/></svg>
-          </div>
-          <div>
-            <div class="text-xs font-bold text-white">Save Online Article as EPUB</div>
-            <div class="text-[10px] text-[#a1a1aa]">Ingest web essays and blog posts directly from URL.</div>
-          </div>
-        </div>
-        <button type="button" onclick="closeUploadModal(); openUrlModal();" class="min-h-[36px] px-3 py-2 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-bold rounded-lg transition-all shrink-0 border border-zinc-700 cursor-pointer active:scale-[0.98]">
-          Add from URL
-        </button>
-      </div>
+      <button type="button" id="addMarkdown" onclick="closeModalAnimated('uploadModal', false, openTextModal)" class="w-full text-white font-semibold rounded-xl bg-zinc-800">Paste Text / Markdown</button>
 
       <!-- Lnori & Elscione Light Novel Series Quick Action -->
       <div class="p-3.5 rounded-xl bg-[#18181f] border border-[#23232a] flex items-center justify-between gap-3">
@@ -3518,26 +3784,7 @@
           </div>
         </div>
 
-        <!-- Feature 6: Firecrawl On-Demand Web Article Scraper -->
-        <div class="p-3.5 bg-zinc-900/80 rounded-xl border border-zinc-800 space-y-2 text-xs text-zinc-300">
-          <div class="font-bold text-white flex items-center justify-between">
-            <div class="flex items-center gap-1.5">
-              <span class="w-5 h-5 rounded-full bg-amber-950 text-amber-400 border border-amber-800/60 flex items-center justify-center text-[11px] font-mono font-bold shrink-0">6</span>
-              <span>Firecrawl On-Demand Web Article Scraper</span>
-            </div>
-            <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 font-mono border border-emerald-800/50">On-Demand</span>
-          </div>
-          <div class="text-[11px] text-zinc-400 space-y-1.5 pl-7 leading-relaxed">
-            <div>Articles submitted via Web Uploader or Telegram Bot leverage the self-hosted Firecrawl cluster with an on-demand lifecycle to conserve host RAM:</div>
-            <div>• <strong>Wake on Demand:</strong> LightHouse automatically wakes Firecrawl containers via <code class="text-zinc-200">docker compose start</code> in ~2.5s when an article ingestion request arrives.</div>
-            <div>• <strong>Auto-Sleep Idle Timer:</strong> After 15 minutes of inactivity without new scrapes, containers automatically shut down (<code class="text-zinc-200">docker compose stop</code>), immediately releasing ~2.5 GB RAM back to macOS.</div>
-            <div>• <strong>Environment Configuration:</strong> Supported <code class="text-zinc-200">.env</code> options: <code class="text-zinc-200">FIRECRAWL_PORT</code> (3002), <code class="text-zinc-200">FIRECRAWL_URL</code>, <code class="text-zinc-200">FIRECRAWL_COMPOSE_DIR</code>, <code class="text-zinc-200">FIRECRAWL_IDLE_TIMEOUT_MS</code> (900000ms), <code class="text-zinc-200">FIRECRAWL_ENABLED</code> (true), <code class="text-zinc-200">FIRECRAWL_ACTIVITY_DIR</code>, and <code class="text-zinc-200">FIRECRAWL_API_KEY</code>.</div>
-            <div>• <strong>Fail-Open Fallback:</strong> If Docker or Firecrawl is offline, article ingestion seamlessly falls back to direct browser fetch and Jina Reader.</div>
-            <div>• <strong>Async Queue &amp; Polling:</strong> Web and API article ingestion supports asynchronous execution via <code class="text-zinc-200">POST /api/ingest-url</code> with <code class="text-zinc-200">{ "async": true }</code>, returning an immediate <code class="text-zinc-200">{ success: true, jobId, status: "queued" }</code> to eliminate reverse proxy gateway timeouts, polled in real time via <code class="text-zinc-200">GET /api/jobs/:id</code>.</div>
-            <div>• <strong>Batch Multi-Link Reading Lists:</strong> Ingest reading lists and multi-article queues via the Web Uploader (<code class="text-zinc-200">#urlModal</code>) or Telegram bot. Processes multiple URLs sequentially with real-time visual progress (<code class="text-zinc-200">Ingesting link X of Y</code>), individual job polling, and an itemized completion summary.</div>
-            <div>• <strong>CLI Control:</strong> Manage cluster state manually via <code class="text-zinc-200">bin/lighthouse firecrawl status|up|down</code>.</div>
-          </div>
-        </div>
+
 
         <!-- Feature 7: Discover Shelf (Trending & New Releases) -->
         <div class="p-3.5 bg-zinc-900/80 rounded-xl border border-zinc-800 space-y-2 text-xs text-zinc-300">
@@ -3550,8 +3797,7 @@
           </div>
           <div class="text-[11px] text-zinc-400 space-y-1.5 pl-7 leading-relaxed">
             <div>Browse curated feeds of top light novels and web novels from Lnori and Elsci.one with live Calibre library reconciliation:</div>
-            <div>• <strong>VisionOS Capsule Navigation:</strong> Tap <code class="text-zinc-200">Discover</code> in the top navigation bar to access separate <code class="text-zinc-200">Trending</code>, <code class="text-zinc-200">New Releases</code> and <code class="text-zinc-200">All Titles</code> views (strictly segregated). On a phone the header wraps and the capsule scrolls, so the active chip is scrolled into view and a faded right edge marks the strip as continuing.</div>
-            <div>• <strong>Two-Row Discover Chrome:</strong> Row 1 holds the feed tabs plus one segmented control that merges <em>Source</em> (<code class="text-zinc-200">All</code>, <code class="text-zinc-200">Lnori</code>, <code class="text-zinc-200">Elsci.one</code>) with <em>Library</em> (<code class="text-zinc-200">All</code>, <code class="text-zinc-200">Available</code>, <code class="text-zinc-200">Owned</code>, <code class="text-zinc-200">Partial</code>); row 2 is the only search field, plus a <code class="text-zinc-200">Filters</code> button. Genre and Sorting (<code class="text-zinc-200">Most Popular</code>, <code class="text-zinc-200">Highest Rated</code>, <code class="text-zinc-200">Newest</code>, <code class="text-zinc-200">Title (A-Z)</code>) live in the same filter drawer the library uses, opened in <strong>Discover mode</strong> (<code class="text-zinc-200">openFilterDrawer('discover')</code>), so Discover no longer owns a second filter idiom and the library search row hides while Discover is active.</div>
+                <div>Select Discover and choose a catalog. Switching sources keeps your search. Novel sources offer All novels, Trending, New releases, ownership and volume selection.</div>
             <div>• <strong>Real Download Sources Guarantee:</strong> Feeds are strictly anchored to real, existing series on Elsci.one and Lnori (indexed directly against 1200+ Elscione folders and 880+ Lnori series with zero synthetic URLs), preferring Elsci.one as primary download source whenever available on both.</div>
             <div>• <strong>Two-Chip Ownership Vocabulary &amp; Card-Level Volume Visibility:</strong> every surface answers two questions with two chips. A cover carries exactly one <em>ownership</em> chip — <code class="text-zinc-200">Available</code>, <code class="text-zinc-200">Owned X/Y</code>, <code class="text-zinc-200">Owned</code>, or <code class="text-zinc-200">Downloading</code> — and the metadata row carries the <em>extent</em> chip (<code class="text-zinc-200">33 vols</code>). The same pair appears on library cards (series position <code class="text-zinc-200">Vol 12</code>) and in the Discover modal, so ownership is stated once per card instead of five times in five phrasings, and the extent is never printed twice.</div>
             <div>• <strong>One Download Action Per Card:</strong> the Discover modal is a compact decision card — small cover beside the title, synopsis and source picker on one scroll, and exactly one primary action in the footer (<code class="text-zinc-200">Download All</code>, <code class="text-zinc-200">Download Remaining (N vols)</code>, or a disabled <code class="text-zinc-200">All Volumes in Library</code>). The source rows are a picker, not a second set of buttons: the highlighted row is the source the footer download uses, and the external-link icon on each row only opens that source for inspection. Neither per-source <code class="text-zinc-200">Ingest</code> buttons nor per-source browse buttons remain.</div>
@@ -3679,10 +3925,10 @@
           <div class="space-y-1">
             <div class="font-bold text-white flex items-center gap-1.5">
               <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
-              <span>visionOS Floating Island Capsule (WWDC Fluid Interface)</span>
-            </div>
-            <p class="text-[11px] text-zinc-400 leading-relaxed">
-              Suspended centered glass capsule replacing flat rails with iOS 18 fluid interface materials and Proposal 1 muted pastel accent palettes (warm amber for All Volumes, mint/sage for Reading, lavender for Light Novels, rose/coral for Burmese, and ice blue for Series). Features structured tabs (<code class="text-zinc-200">All Volumes</code> with formatted total count badge, <code class="text-zinc-200">Series</code>, <code class="text-zinc-200">Reading</code> with pulsing emerald indicator and active read count, subtle divider, <code class="text-zinc-200">Light Novels</code>, and <code class="text-zinc-200">Burmese</code> literature), harmonized frosted glass pills (<code class="text-zinc-200">+ Add</code>, <code class="text-zinc-200">+ Link</code>, <code class="text-zinc-200">Kindle</code>, <code class="text-zinc-200">Guide</code>), organic rounded search pill, integrated 1-tap <code class="text-zinc-200">Filters</code> button with active badge indicator, and tactile active press feedback (<code class="text-zinc-200">scale(0.96)</code>).
+                  <span>Bookshelf and Discover</span>
+                </div>
+                <p class="text-[11px] text-zinc-400 leading-relaxed">
+                  Continue reading opens book details for your latest active books. Use Filters for shelves, language, sorting and list selection. Add files, text or Markdown and novels with Add. More contains device tools, storage, stats, this guide and the theme switch.
             </p>
           </div>
           <div class="space-y-1 pt-1 border-t border-zinc-800/80">
@@ -3709,7 +3955,7 @@
               <span>Apple WWDC Fluid Interface &amp; Keyboard Control</span>
             </div>
             <p class="text-[11px] text-zinc-400 leading-relaxed">
-              Engineered with dark translucent materials (<code class="text-zinc-200">blur(20px) saturate(180%)</code>), optical typography, tactile active press feedback (<code class="text-zinc-200">scale(0.97)</code>), 3D spine curvature simulation, and keyboard navigation (<kbd class="px-1 py-0.5 bg-zinc-950 border border-zinc-700 rounded text-[10px] font-mono text-zinc-200">Cmd/Ctrl+K</kbd> to search, global URL paste <kbd class="px-1 py-0.5 bg-zinc-950 border border-zinc-700 rounded text-[10px] font-mono text-zinc-200">Cmd/Ctrl+V</kbd> to ingest links, <kbd class="px-1 py-0.5 bg-zinc-950 border border-zinc-700 rounded text-[10px] font-mono text-zinc-200">Esc</kbd> to close).
+                  Choose a paper or dark theme in More. Press Escape to dismiss the active dialog.
             </p>
           </div>
           <div class="space-y-1 pt-1 border-t border-zinc-800/80">
@@ -5018,7 +5264,8 @@
     window.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        const input = document.getElementById('searchInputDesktop') || document.getElementById('searchInputMobile');
+        if (currentView === 'library') document.getElementById('headerSearchRow').setAttribute('data-expanded', '');
+        const input = document.getElementById(currentView === 'discover' ? 'discoverSearchInput' : 'searchInputDesktop');
         if (input) {
           input.focus();
           input.select();
@@ -5033,87 +5280,7 @@
       }
     });
 
-    function extractHttpUrl(text) {
-      if (!text || typeof text !== 'string') return null;
-      const trimmed = text.trim();
-      if (!trimmed) return null;
 
-      const cleanTrailing = (s) => {
-        let res = s;
-        while (res.length > 0) {
-          const stripped = res.replace(/[.,;:!?>\]"'\`\u201D\u2019\u00BB]+$/, '');
-          if (stripped !== res) {
-            res = stripped;
-            continue;
-          }
-          if (res.endsWith(')')) {
-            let openCount = 0;
-            let closeCount = 0;
-            for (let i = 0; i < res.length; i++) {
-              if (res[i] === '(') openCount++;
-              else if (res[i] === ')') closeCount++;
-            }
-            if (closeCount > openCount) {
-              res = res.slice(0, -1);
-              continue;
-            }
-          }
-          break;
-        }
-        return res;
-      };
-
-      try {
-        const directUrl = new URL(cleanTrailing(trimmed));
-        if (directUrl.protocol === 'http:' || directUrl.protocol === 'https:' || directUrl.protocol === 'obsidian:') {
-          return cleanTrailing(trimmed);
-        }
-      } catch {}
-
-      try {
-        const directUrl = new URL(trimmed);
-        if (directUrl.protocol === 'http:' || directUrl.protocol === 'https:' || directUrl.protocol === 'obsidian:') {
-          return trimmed;
-        }
-      } catch {}
-
-      const match = trimmed.match(/(?:https?|obsidian):\/\/[^\s<>"'{}|\\^`\[\]]+/i);
-      if (match) {
-        let candidate = cleanTrailing(match[0]);
-        try {
-          const parsed = new URL(candidate);
-          if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'obsidian:') {
-            return candidate;
-          }
-        } catch {}
-      }
-      return null;
-    }
-
-    window.addEventListener('paste', (e) => {
-      const active = document.activeElement;
-      const target = e.target;
-      const isEditable = (el) => {
-        if (!el) return false;
-        const tag = el.tagName ? el.tagName.toUpperCase() : '';
-        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable;
-      };
-
-      if (isEditable(target) || isEditable(active)) {
-        return;
-      }
-
-      const text = (e.clipboardData || window.clipboardData)?.getData('text');
-      const url = extractHttpUrl(text);
-      if (url) {
-        e.preventDefault();
-        const uploadModal = document.getElementById('uploadModal');
-        if (uploadModal && !uploadModal.classList.contains('hidden') && typeof closeUploadModal === 'function') {
-          closeUploadModal();
-        }
-        openUrlModal(url);
-      }
-    });
 
     function setHtml(el, content) {
       const node = typeof el === 'string' ? document.getElementById(el) : el;
@@ -5249,10 +5416,12 @@
       }).join('');
 
       const authorSvg = safeAuthor
-        ? `<text x="105" y="${165 + (lines.length * 8)}" fill="#a1a1aa" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif" font-size="8.5" font-weight="500" text-anchor="middle">${escapeXml(safeAuthor)}</text>`
+        ? `<text x="105" y="${180 + (lines.length * 8)}" fill="#fff1cc" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif" font-size="8.5" font-weight="500" text-anchor="middle">${escapeXml(safeAuthor)}</text>`
         : '';
 
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="200" height="300"><defs><linearGradient id="appleDarkBg" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#18181b"/><stop offset="50%" stop-color="#121214"/><stop offset="100%" stop-color="#09090b"/></linearGradient><linearGradient id="appleSpine" x1="0%" y1="0%" x2="100%" y2="0%"><stop offset="0%" stop-color="#27272a"/><stop offset="80%" stop-color="#18181b"/><stop offset="100%" stop-color="#09090b"/></linearGradient><linearGradient id="accentGlow" x1="0%" y1="0%" x2="0%" y2="100%"><stop offset="0%" stop-color="#f59e0b" stop-opacity="0.12"/><stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/></linearGradient></defs><rect width="200" height="300" fill="url(#appleDarkBg)"/><rect x="0" y="0" width="200" height="120" fill="url(#accentGlow)"/><rect x="0" y="0" width="12" height="300" fill="url(#appleSpine)"/><line x1="12" y1="0" x2="12" y2="300" stroke="#3f3f46" stroke-width="0.75" stroke-opacity="0.4"/><rect x="20" y="18" width="164" height="264" rx="4" fill="none" stroke="#27272a" stroke-width="0.75" stroke-opacity="0.5"/><g transform="translate(93, 72)"><path d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" stroke="#f59e0b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>${textTspans}${authorSvg}<text x="105" y="255" fill="#71717a" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif" font-size="8" font-weight="600" letter-spacing="2" text-anchor="middle">LIGHT NOVEL</text></svg>`;
+      const colors = ['#145850','#8b4436','#223e57','#67513e','#3e5541'];
+      const color = colors[safeTitle.charCodeAt(0) % colors.length];
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 300" width="200" height="300"><rect width="200" height="300" fill="${color}"/><g stroke="#edcc93" fill="none"><rect x="12" y="12" width="176" height="276"/><circle cx="100" cy="66" r="21"/><path d="M52 66h96M100 36v60M64 228h72"/></g>${textTspans}${authorSvg}</svg>`;
 
       return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     }
@@ -5385,7 +5554,7 @@
     }
 
     function hasActiveModal() {
-      const modalIds = ['filterDrawer', 'bookDetailModal', 'urlModal', 'uploadModal', 'editModal', 'guideModal', 'lnoriModal', 'discoverModal', 'kindleModal', 'storageModal', 'readingStatsModal'];
+      const modalIds = ['filterDrawer', 'bookDetailModal', 'textModal', 'uploadModal', 'editModal', 'guideModal', 'lnoriModal', 'discoverModal', 'kindleModal', 'storageModal', 'readingStatsModal'];
       return modalIds.some(id => {
         const el = document.getElementById(id);
         return el && !el.classList.contains('hidden');
@@ -5405,7 +5574,7 @@
     function closeAllModals() {
       closeFilterDrawer();
       closeBookDetailModal();
-      closeUrlModal();
+      closeTextModal();
       closeUploadModal();
       closeEditModal();
       closeGuideModal();
@@ -5725,8 +5894,49 @@
       } catch (e) {}
     }
 
+    function togglePaperTheme(dark = !document.body.hasAttribute('data-night')) {
+      document.body.toggleAttribute('data-night', dark);
+      document.getElementById('themeSwitch').textContent = dark ? 'Paper theme' : 'Dark theme';
+      setStoredItem('shelfTheme', dark ? 'dark' : 'paper');
+    }
+    togglePaperTheme(getStoredItem('shelfTheme') === 'dark');
+    document.addEventListener('click', event => {
+      const menu = document.getElementById('shelfMore');
+      if (!menu.contains(event.target)) menu.open = false;
+    });
+    function toggleShelfSearch() {
+      const row = document.getElementById('headerSearchRow');
+      if (row.toggleAttribute('data-expanded')) document.getElementById('searchInputDesktop').focus();
+    }
+
+    let recentBooks = [];
+    let recentIndex = 0;
+    function refreshContinue() {
+      recentBooks = allBooks.filter(book => {
+        const p = kosyncMap.get(book.id)?.percentage;
+        return p > 0 && p < .99;
+      }).sort((a,b) => kosyncMap.get(b.id).timestamp - kosyncMap.get(a.id).timestamp).slice(0,3);
+      recentIndex = 0;
+      document.getElementById('continueShelf').hidden = !recentBooks.length;
+      document.getElementById('continuePages').hidden = recentBooks.length < 2;
+      if (recentBooks.length) pageContinue(0);
+    }
+    function pageContinue(delta) {
+      recentIndex = (recentIndex + delta + recentBooks.length) % recentBooks.length;
+      const book = recentBooks[recentIndex];
+      const pct = Math.round(kosyncMap.get(book.id).percentage * 100);
+      const cover = book.cover ? '/api/books/' + book.id + '/cover?w=360' : generateFallbackCoverSvg(book.title, book.authors);
+      setHtml('continueStory',
+        '<img alt="" onerror="handleCoverError(this)" data-title="' + escapeHtml(book.title) + '" data-author="' + escapeHtml(book.authors) + '" src="' + escapeHtml(cover) + '">' +
+        '<div><strong>Continue reading</strong><h1' + bookLanguage(book.title) + '>' + escapeHtml(book.title) + '</h1>' + escapeHtml(book.authors) +
+        '<p><progress max="100" value="' + pct + '"></progress>' + pct + '%</p><button id="continueOpen">Book details →</button></div>');
+      document.getElementById('continueOpen').onclick = () => openBookDetail(book.id);
+      document.getElementById('continueCount').textContent = (recentIndex + 1) + ' / ' + recentBooks.length;
+    }
+
     async function init() {
       loadCachedData();
+      refreshContinue();
       syncActiveDiscoverDownloads();
       loadDiscoverSources();
 
@@ -5736,16 +5946,7 @@
       }
       try {
         await Promise.all([loadBooks(), loadFacets(), loadKosync()]);
-        // Warm up discover counts in background
-        fetch('/api/discover/feed?tab=trending').then(r => r.json()).then(data => {
-          if (data && data.items) {
-            data.items.forEach(n => { if (n && n.id) discoverNovelsMap.set(n.id, n); });
-          }
-          if (data && data.counts && typeof data.counts.trending === 'number') {
-            const b = document.getElementById('quickDiscoverBadge');
-            if (b) b.textContent = `${data.counts.trending}`;
-          }
-        }).catch(() => {});
+
       } catch (err) {
         console.error('Init error:', err);
       }
@@ -5754,19 +5955,18 @@
     async function loadKosync() {
       try {
         const res = await fetch('/api/kosync/active', { cache: 'no-store' });
+        if (!res.ok) return;
         const data = await res.json();
+        if (!Array.isArray(data)) return;
         kosyncMap.clear();
-        let readingCount = 0;
-        if (Array.isArray(data)) {
-          for (const p of data) {
-            if (p.bookId && !kosyncMap.has(p.bookId)) {
-              kosyncMap.set(p.bookId, p);
-              if (p.percentage > 0 && p.percentage < 0.99) readingCount++;
-            }
-          }
+        for (const p of data) {
+          if (!p?.bookId) continue;
+          const prior = kosyncMap.get(p.bookId);
+          if (!prior || Number(p.timestamp) > Number(prior.timestamp)) kosyncMap.set(p.bookId, p);
         }
-        document.getElementById('quickReadingCount').textContent = (readingCount || 0).toLocaleString();
+        refreshContinue();
         updateLibraryCounters();
+        if (allBooks.length) applyFilters();
       } catch (e) {
         console.error('Failed to load KOSync active progress:', e);
       }
@@ -5779,6 +5979,11 @@
           headers['If-None-Match'] = booksEtag;
         }
         const res = await fetch('/api/books', { headers });
+        if (res.ok || res.status === 304) setHtml('libraryNotice', '');
+        if (res.status === 401 || res.status === 403) {
+          setHtml('libraryNotice', (allBooks.length ? 'Cached library · ' : '') + 'Sign in again. <button onclick="loadBooks()">Reconnect</button>');
+          return;
+        }
         if (res.status === 304) {
           // Data is unmodified, 0ms instant cache remains fresh
           return;
@@ -5796,10 +6001,10 @@
         document.getElementById('facetTotalBooks').textContent = allBooks.length.toLocaleString();
         document.getElementById('quickTotalBooks').textContent = (allBooks.length || 0).toLocaleString();
         updateLibraryCounters();
-        if (hasChanged) {
-          applyFilters();
-        }
+        refreshContinue();
+        if (hasChanged || !allBooks.length) applyFilters();
       } catch (e) {
+        if (allBooks.length) setHtml('libraryNotice', 'Cached library · Offline <button onclick="loadBooks()">Reconnect</button>');
         console.error('Failed to load books:', e);
         const grid = document.getElementById('libraryGridView');
         if (grid && allBooks.length === 0) {
@@ -5921,10 +6126,7 @@
       activeFilter = { type, value };
 
       if (currentView === 'discover') {
-        currentView = 'library';
-        document.getElementById('discoverView')?.classList.add('hidden');
-        document.querySelector('[data-purpose="library-grid-header"]')?.classList.remove('hidden');
-        setViewMode(viewMode || 'grid');
+        switchView('library');
       }
       const chipDiscover = document.getElementById('chip-discover');
       if (chipDiscover) {
@@ -6110,15 +6312,12 @@
 
         document.getElementById('headerSearchRow')?.classList.add('hidden');
         syncActiveDiscoverDownloads();
-        // Do not auto-retry a failed /api/sources load when switching tabs; the visible Retry button owns that.
-        if (discoverSourcesState.sources.some(s => s.id === discoverFilter.source && s.kind !== 'novels')) {
-          loadSourceFeed(discoverFilter.source, discoverFilter.q || '');
-        } else {
-          loadDiscoverFeed();
-        }
+        if (discoverSourcesState.loaded && discoverSourcesState.sources.length) setDiscoverSourceFilter(discoverFilter.source);
         revealActiveCapsuleChip();
         syncEdgeFades();
       } else {
+        clearTimeout(discoverSearchDebounceTimer);
+        discoverSourcesState.feedSeq++;
         currentView = 'library';
         document.getElementById('discoverView')?.classList.add('hidden');
         document.querySelector('[data-purpose="library-grid-header"]')?.classList.remove('hidden');
@@ -6303,7 +6502,7 @@
       if (pageSize) params.set('pageSize', String(pageSize));
 
       const cacheKey = `${tab}:${params.toString()}`;
-
+      const novelRequestSeq = ++discoverSourcesState.feedSeq;
       try {
         if (!discoverFeedCache[cacheKey] || forceRefresh) {
           if (feedContainer && !discoverFeedCache[cacheKey]) {
@@ -6311,7 +6510,6 @@
           }
         }
 
-        const novelRequestSeq = ++discoverSourcesState.feedSeq;
         const res = await fetch(`/api/discover/feed?${params.toString()}`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
@@ -6362,6 +6560,7 @@
         renderDiscoverPagination();
         syncActiveDiscoverDownloads();
       } catch (err) {
+        if (novelRequestSeq !== discoverSourcesState.feedSeq) return;
         console.error('Failed to load discover feed:', err);
         if (feedContainer) {
           setHtml(feedContainer, `
@@ -6408,12 +6607,13 @@
         discoverSourcesState.loading = false;
         discoverSourcesState.sources = Array.isArray(data.sources) ? data.sources.filter(s => s && typeof s.id === 'string' && /^[a-z0-9_-]+$/.test(s.id)) : [];
         discoverSourcesState.loaded = true;
+        const sources = discoverSourcesState.sources;
+        const remembered = getStoredItem('discoverProvider');
+        const selected = sources.find(s => s.id === remembered) || sources.find(s => s.id === 'standardebooks') || sources[0];
+        discoverFilter.source = selected?.id || 'all';
         renderDiscoverSourceControls();
-        if (!discoverSourcesState.sources.some(s => s.id === discoverFilter.source) && discoverFilter.source !== 'all') {
-          await setDiscoverSourceFilter('all');
-        } else if (discoverSourcesState.sources.some(s => s.id === discoverFilter.source)) {
-          paintSegmentedGroup('discoverSource', ['all', ...discoverSourcesState.sources.map(s => s.id)], discoverFilter.source);
-        }
+        if (!selected) container.textContent = 'No catalogs enabled.';
+        if (currentView === 'discover' && selected) await setDiscoverSourceFilter(selected.id);
       } catch (err) {
         console.error('Failed to load Discover sources:', err);
         if (seq !== discoverSourcesState.requestSeq) return;
@@ -6479,8 +6679,30 @@
       return source ? (source.label || id) : id;
     }
 
+    function bookLanguage(title) {
+      return /[\u1000-\u109F\uA9E0-\uA9FF\uAA60-\uAA7F]/.test(title) ? ' lang="my"' : '';
+    }
+    const catalogSnapshots = new Map();
+    function retryDelay(response) {
+      const value = response?.headers?.get('Retry-After');
+      if (!value) return 0;
+      return Math.max(0, /^\d+$/.test(value) ? Number(value) : Math.ceil((Date.parse(value) - Date.now()) / 1000)) || 0;
+    }
+    function deferRetry(button, seconds) {
+      button.disabled = true;
+      button.textContent = 'Retry in ' + seconds + 's';
+      const timer = setInterval(() => {
+        if (!button.isConnected || --seconds <= 0) {
+          clearInterval(timer);
+          button.disabled = false;
+          button.textContent = 'Retry';
+        } else button.textContent = 'Retry in ' + seconds + 's';
+      }, 1000);
+    }
+
     async function loadSourceFeed(sourceId, query = '') {
       const panel = document.getElementById('sourceFeedPanel');
+      const cacheKey = sourceId + ':' + query.trim();
       const grid = document.getElementById('sourceFeedGrid');
       const stateEl = document.getElementById('sourceFeedState');
       if (!panel || !grid) return;
@@ -6495,11 +6717,21 @@
       try {
         const items = await fetchSourceItems(sourceId, query);
         if (seq !== discoverSourcesState.feedSeq) return;
+        catalogSnapshots.set(cacheKey, items);
+        if (catalogSnapshots.size > 12) catalogSnapshots.delete(catalogSnapshots.keys().next().value);
         renderSourceFeedCards(items, sourceId);
       } catch (err) {
         if (seq !== discoverSourcesState.feedSeq) return;
-        if (stateEl) stateEl.textContent = 'Could not load ' + sourceFeedLabelById(sourceId);
-        setHtml(grid, '<div class="col-span-full text-center py-6 px-4 ui-card rounded-xl text-xs space-y-2"><div class="text-rose-400 font-bold">Failed to load source catalog (' + escapeHtml(formatCleanErrorMessage(err.message)) + ')</div><div class="text-zinc-500 text-[11px]">Check connection or retry.</div><button onclick="loadSourceFeed(\'' + escapeHtml(sourceId) + '\', (document.getElementById(\'discoverSearchInput\') || {}).value || \'\')" class="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg text-xs font-semibold mt-2 cursor-pointer active:scale-[0.96]">Retry</button></div>');
+        const cached = catalogSnapshots.get(cacheKey);
+        if (cached) renderSourceFeedCards(cached, sourceId);
+        else grid.replaceChildren();
+        const auth = err.status === 401 || err.status === 403;
+        stateEl.textContent = (cached ? 'Cached results · ' : '') + (auth ? 'Sign in again.' : 'Failed to load source catalog. Check your connection.') + ' ';
+        const retry = document.createElement('button');
+        retry.textContent = auth ? 'Reconnect' : 'Retry';
+        retry.onclick = () => loadSourceFeed(sourceId, query);
+        stateEl.append(retry);
+        if (!auth && retryDelay(err)) deferRetry(retry, retryDelay(err));
       }
     }
 
@@ -6507,36 +6739,36 @@
       const params = new URLSearchParams();
       if (query.trim()) params.set('q', query.trim());
       const res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/feed?' + params.toString(), { cache: 'no-store' });
-      if (!res.ok) throw new Error('HTTP ' + res.status);
+      if (!res.ok) throw res;
       const data = await res.json();
       const items = Array.isArray(data.items) ? data.items.filter(item => item && typeof item.key === 'string' && typeof item.url === 'string' && /^https:\/\//i.test(item.url)) : [];
       return items.map(item => ({ ...item, provider: sourceId }));
     }
 
-    async function findSourceEpub(title) {
+    async function findSourceEpub(title, retryIds, retained = []) {
       const seq = ++discoverSourcesState.feedSeq;
       const state = document.getElementById('sourceFeedState');
       const grid = document.getElementById('sourceFeedGrid');
-      const providers = discoverSourcesState.sources.filter(s => s.kind === 'epub' && ['gutenberg', 'archive'].includes(s.id));
+      const providers = discoverSourcesState.sources.filter(s => s.kind === 'epub' && (retryIds || ['gutenberg', 'archive']).includes(s.id));
       state.textContent = 'Finding EPUBs for “' + title + '”…';
-      grid.replaceChildren();
+      if (!retryIds) grid.replaceChildren();
       const results = await Promise.allSettled(providers.map(s => fetchSourceItems(s.id, title)));
       if (seq !== discoverSourcesState.feedSeq) return;
       const failed = providers.filter((_, i) => results[i].status === 'rejected');
-      const items = results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
-      renderSourceFeedCards(items, 'openlibrary');
+      const items = retained.concat(results.flatMap(r => r.status === 'fulfilled' ? r.value : []));
+      renderSourceFeedCards(items, 'openlibrary', retained.length);
       state.textContent = providers.length ? items.length + ' EPUB results for “' + title + '”' : 'Enable Project Gutenberg or Internet Archive to find EPUBs.';
       if (failed.length) {
         state.textContent += ' · Unavailable: ' + failed.map(s => sourceFeedLabelById(s.id)).join(', ') + ' ';
         const retry = document.createElement('button');
         retry.textContent = 'Retry';
         retry.className = 'text-amber-400 font-bold';
-        retry.onclick = () => findSourceEpub(title);
+        retry.onclick = () => findSourceEpub(title, failed.map(s => s.id), items);
         state.append(retry);
       }
     }
 
-    function renderSourceFeedCards(items, sourceId) {
+    function renderSourceFeedCards(items, sourceId, preserved = 0) {
       const grid = document.getElementById('sourceFeedGrid');
       const stateEl = document.getElementById('sourceFeedState');
       if (!grid) return;
@@ -6551,21 +6783,25 @@
         const title = escapeHtml(item.title || 'Untitled');
         const author = escapeHtml(item.author || 'Unknown author');
         const url = escapeHtml(item.url);
-        const cover = typeof item.cover === 'string' && /^https:\/\//i.test(item.cover) ? '<img src="' + escapeHtml(item.cover) + '" alt="" loading="lazy" decoding="async" class="w-full aspect-[2/3] rounded-xl object-cover mb-2.5 bg-zinc-950">' : '<div class="w-full aspect-[2/3] rounded-xl mb-2.5 bg-zinc-950 flex items-center justify-center text-zinc-500 text-xs font-semibold">' + escapeHtml((item.title || '?').slice(0, 1)) + '</div>';
+        const coverUrl = typeof item.cover === 'string' && /^https:///i.test(item.cover) ? item.cover : generateFallbackCoverSvg(item.title, item.author);
+        const cover = '<img src="' + escapeHtml(coverUrl) + '" data-title="' + title + '" data-author="' + author + '" onerror="handleCoverError(this)" alt="" loading="lazy" decoding="async" class="w-full aspect-[2/3] rounded-xl object-cover mb-2.5 bg-zinc-950">';
         const isDiscovery = provider?.kind === 'discovery';
         const action = isDiscovery ? 'Find EPUB' : 'Import';
         return '<div class="bg-zinc-900/50 border border-white/10 rounded-2xl p-2.5 sm:p-3 flex flex-col">' +
           cover +
           '<div class="text-[10px] text-amber-400 font-semibold">' + (isDiscovery ? 'Discovery Only · No direct EPUB' : escapeHtml(sourceFeedLabelById(item.provider))) + '</div>' +
-          '<h3 class="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">' + title + '</h3>' +
+          '<h3' + bookLanguage(item.title) + ' class="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">' + title + '</h3>' +
           '<div class="text-[10px] text-zinc-400 truncate pt-1">By <span class="text-zinc-300">' + author + '</span></div>' +
           '<div class="flex items-center gap-1.5 mt-2 pt-2 border-t border-white/5">' +
           '<a href="' + url + '" target="_blank" rel="noopener noreferrer nofollow" class="flex-1 text-center py-1.5 px-2 bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] font-semibold rounded-xl border border-white/10">' + (isDiscovery ? 'Details' : 'Open details') + '</a>' +
           '<button type="button" id="sourceImportBtn-' + index + '" data-item="' + index + '" class="flex-1 py-1.5 px-2 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-[11px] rounded-xl active:scale-[0.96]">' + action + '</button>' +
           '</div><div role="status" class="text-xs text-rose-400"></div></div>';
       }).join('');
+      const prior = preserved ? Array.from(grid.children) : [];
       setHtml(grid, html);
+      prior.forEach((card, i) => grid.children[i]?.replaceWith(card));
       grid.querySelectorAll('button[data-item]').forEach(button => {
+        if (Number(button.dataset.item) < preserved) return;
         const item = items[Number(button.dataset.item)];
         button.onclick = () => {
           const provider = discoverSourcesState.sources.find(s => s.id === item.provider);
@@ -6593,6 +6829,26 @@
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ key: key }),
         });
+        if (res.status === 401 || res.status === 403) {
+          fail('Sign in again before importing.');
+          button.textContent = 'Reconnect';
+          const importAction = button.onclick;
+          button.onclick = async () => {
+            button.disabled = true;
+            try {
+              const check = await fetch('/api/sources', { cache: 'no-store' });
+              if (check.ok) {
+                button.onclick = importAction;
+                fail('Check your library before retrying.');
+              }
+            } catch {} finally { button.disabled = false; }
+          };
+          return;
+        }
+        if (!res.ok && retryDelay(res)) {
+          fail('Please wait before retrying.');
+          return deferRetry(button, retryDelay(res));
+        }
         data = await res.json();
       } catch {
         return fail('Import status unknown. Check your library before retrying.');
@@ -6626,9 +6882,12 @@
     async function setDiscoverSourceFilter(src) {
       try { window.Telegram?.WebApp?.HapticFeedback?.impactOccurred('light'); } catch {}
       tgHaptic.light();
+      clearTimeout(discoverSearchDebounceTimer);
       discoverFilter.source = src;
       discoverFilter.page = 1;
       const source = discoverSourcesState.sources.find(s => s.id === src);
+      if (source) setStoredItem('discoverProvider', src);
+      document.getElementById('novelTools').hidden = Boolean(source && !isNovelSourceEntry(source));
       // Replace the dynamic buttons first, then paint the active state on the live nodes (painting
       // before replacement would throw away the active class, e.g. on a public source refresh).
       renderDiscoverSourceControls();
@@ -6713,9 +6972,10 @@
         clearBtn.classList.toggle('hidden', !val || !val.trim());
       }
       clearTimeout(discoverSearchDebounceTimer);
+      discoverSourcesState.feedSeq++;
+      discoverFilter.q = val;
+      discoverFilter.page = 1;
       discoverSearchDebounceTimer = setTimeout(() => {
-        discoverFilter.q = val;
-        discoverFilter.page = 1;
         if (isActiveSourceNonNovel()) loadSourceFeed(discoverFilter.source, val);
         else loadDiscoverFeed();
       }, 250);
@@ -6723,6 +6983,7 @@
 
     function clearDiscoverSearch() {
       const input = document.getElementById('discoverSearchInput');
+      clearTimeout(discoverSearchDebounceTimer);
       const clearBtn = document.getElementById('discoverSearchClearBtn');
       if (input) input.value = '';
       if (clearBtn) clearBtn.classList.add('hidden');
@@ -8098,7 +8359,7 @@
     }
 
     function renderBookCard(book) {
-      const coverSrc = book.cover ? `/api/books/${book.id}/cover?w=360` : "data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='178' fill='%23181a20'%3E%3Crect width='120' height='178'/%3E%3Ctext x='50%25' y='50%25' fill='%23737373' text-anchor='middle' font-family='sans-serif' font-size='12'%3ENo Cover%3C/text%3E%3C/svg%3E";
+      const coverSrc = book.cover ? '/api/books/' + book.id + '/cover?w=360' : generateFallbackCoverSvg(book.title, book.authors);
       const isSelected = selectedBookIds.has(book.id);
 
       const sync = kosyncMap.get(book.id);
@@ -8193,7 +8454,7 @@
       const popupBgStyle = book.cover ? `--popup-bg-image: url('/api/books/${book.id}/cover?w=360');` : '';
 
       return `
-        <div data-book-id="${book.id}" onclick="openBookDetail(${book.id})" class="book-card popup-left group relative flex flex-col cursor-pointer active:scale-[0.98] transition-transform duration-150">
+        <div data-book-id="${book.id}" tabindex="0" onkeydown="if(event.target===this && event.key==='Enter')this.click()" onclick="openBookDetail(${book.id})" class="book-card popup-left group relative flex flex-col cursor-pointer active:scale-[0.98] transition-transform duration-150">
           <!-- Card-Anchored Horizontal Wing Expansion (lnori-style) -->
           <aside class="card-popup popup-left" inert ${popupBgStyle ? `style="${popupBgStyle}"` : ''}>
             <div class="card-popup-content flex flex-col justify-between h-full">
@@ -8247,7 +8508,7 @@
               ${svgIcon('check', `w-3.5 h-3.5 ${isSelected ? 'opacity-100' : 'opacity-0'}`)}
             </button>
 
-            <img src="${coverSrc}" class="w-full h-full object-cover object-center relative z-0" loading="lazy" decoding="async" onload="this.parentElement.classList.add('loaded')" onerror="this.parentElement.classList.add('loaded')" alt="${escapeHtml(book.title)}">
+            <img src="${coverSrc}" class="w-full h-full object-cover object-center relative z-0" loading="lazy" decoding="async" onload="this.parentElement.classList.add('loaded')" data-author="${escapeHtml(book.authors)}" onerror="handleCoverError(this); this.parentElement.classList.add('loaded')" alt="${escapeHtml(book.title)}">
 
             <!-- 3D Book Spine Curvature Simulation Overlay -->
             <div class="absolute inset-0 book-spine-effect pointer-events-none z-10"></div>
@@ -8283,8 +8544,9 @@
 
           <!-- Title & Status Subtitle -->
           <div class="book-card-info mt-2 space-y-0.5">
-            <h4 class="line-clamp-2 text-xs font-semibold leading-tight text-zinc-100 group-hover:text-white transition-colors" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</h4>
-            <p class="line-clamp-1 text-[11px] text-zinc-400">${statusText}</p>
+            <h4${bookLanguage(book.title)} class="line-clamp-2 text-xs font-semibold leading-tight text-zinc-100 group-hover:text-white transition-colors" title="${escapeHtml(book.title)}">${escapeHtml(book.title)}</h4>
+            <p>${escapeHtml(book.authors || 'Unknown author')}</p>
+            ${sync?.percentage > 0 ? '<p>' + statusText + '</p>' : ''}
           </div>
         </div>
       `;
@@ -8314,14 +8576,16 @@
       const grid = document.getElementById('libraryGridView');
       const tableBody = document.getElementById('libraryTableBody');
 
-      if (currentFilteredList.length === 0) {
-        setHtml(grid, `
+        if (currentFilteredList.length === 0) {
+          const emptyActions = allBooks.length
+            ? '<button onclick="clearSearch(); clearAllFilters(); setLanguageShelf(\'all\')">Clear filters</button>'
+            : '<button onclick="openUploadModal()">Add books</button> <button onclick="switchView(\'discover\')">Discover</button>';
+          setHtml(grid, `
           <div class="col-span-full flex flex-col items-center justify-center py-20 px-4 text-center rounded-2xl bg-zinc-900/40 border border-zinc-800/60 backdrop-blur-sm">
             <div class="relative flex items-center justify-center w-24 h-24 mb-4 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-inner">
               <svg class="w-16 h-16 opacity-30 drop-shadow-[0_0_12px_rgba(255,179,0,0.25)]"><use href="#icon-lighthouse"/></svg>
             </div>
-            <h3 class="text-sm font-semibold text-zinc-300 mb-1">Your LightHouse library is quiet</h3>
-            <p class="text-xs text-zinc-500 max-w-sm leading-relaxed">No books found in this view. Ingest an article, drop EPUBs, or clear your search to illuminate your shelves.</p>
+              <h3>${allBooks.length ? "No matching books" : "Your bookshelf is empty"}</h3><div>${emptyActions}</div>
           </div>
         `);
         setHtml(tableBody, `
@@ -8329,8 +8593,7 @@
             <td colspan="7" class="py-16 text-center">
               <div class="flex flex-col items-center justify-center gap-2">
                 <svg class="w-10 h-10 opacity-25"><use href="#icon-lighthouse"/></svg>
-                <div class="text-xs font-medium text-zinc-400">Your LightHouse library is quiet</div>
-                <div class="text-[11px] text-zinc-600">No books found matching the current criteria.</div>
+              <h3>${allBooks.length ? "No matching books" : "Your bookshelf is empty"}</h3><div>${emptyActions}</div>
               </div>
             </td>
           </tr>
@@ -8851,531 +9114,13 @@
       });
     }
 
-    // URL INGESTION MODAL
-    let currentUrlModalTab = 'url';
-    function switchUrlModalTab(tab) {
-      currentUrlModalTab = tab;
-      const tabUrl = document.getElementById('urlModalTabUrl');
-      const tabText = document.getElementById('urlModalTabText');
-      const paneUrl = document.getElementById('urlIngestPane');
-      const paneText = document.getElementById('textIngestPane');
-      if (tab === 'text') {
-        if (tabUrl) tabUrl.className = 'flex-1 min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer text-zinc-400 hover:text-zinc-200 flex items-center justify-center gap-1.5 active:scale-[0.98]';
-        if (tabText) tabText.className = 'flex-1 min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer bg-white/10 text-white shadow-sm flex items-center justify-center gap-1.5 active:scale-[0.98]';
-        paneUrl?.classList.add('hidden');
-        paneText?.classList.remove('hidden');
-        setTimeout(() => document.getElementById('textIngestTitleInput')?.focus(), 60);
-      } else {
-        if (tabUrl) tabUrl.className = 'flex-1 min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer bg-white/10 text-white shadow-sm flex items-center justify-center gap-1.5 active:scale-[0.98]';
-        if (tabText) tabText.className = 'flex-1 min-h-[36px] py-1.5 px-3 rounded-lg text-xs font-semibold transition-all duration-150 cursor-pointer text-zinc-400 hover:text-zinc-200 flex items-center justify-center gap-1.5 active:scale-[0.98]';
-        paneUrl?.classList.remove('hidden');
-        paneText?.classList.add('hidden');
-        setTimeout(() => document.getElementById('articleUrlInput')?.focus(), 60);
-      }
+    function openTextModal() {
+      openModalAnimated('textModal', false);
+      document.getElementById('textIngestTitleInput').focus();
     }
 
-    let currentUrlIngestMode = 'single';
-    let isUrlIngesting = false;
-
-    function openUrlModal(initialUrl = '') {
-      if (isUrlIngesting) {
-        openModalAnimated('urlModal', false);
-        return;
-      }
-      tgHaptic.light();
-      openModalAnimated('urlModal', false);
-      const input = document.getElementById('articleUrlInput');
-      const textarea = document.getElementById('articleUrlsTextarea');
-      const status = document.getElementById('urlIngestStatus');
-      const textStatus = document.getElementById('textIngestStatus');
-      const btn = document.getElementById('urlIngestBtn');
-      const cancelBtn = document.getElementById('urlCancelBtn');
-
-      const urlToPrefill = (typeof initialUrl === 'string' && initialUrl.trim()) ? initialUrl.trim() : '';
-      if (input) input.value = urlToPrefill;
-      if (textarea) textarea.value = '';
-      if (status) {
-        status.className = 'hidden text-xs p-3.5 rounded-xl border space-y-2';
-        setHtml(status, '');
-      }
-      if (textStatus) {
-        textStatus.className = 'hidden text-xs p-3.5 rounded-xl border space-y-2';
-        setHtml(textStatus, '');
-      }
-      if (btn) {
-        btn.disabled = false;
-        setHtml(btn, `${svgIcon('file-arrow-down', 'w-3.5 h-3.5 text-zinc-950')} <span id="urlIngestBtnLabel">Convert &amp; Ingest</span>`);
-      }
-      if (cancelBtn) {
-        cancelBtn.textContent = 'Cancel';
-      }
-      switchUrlModalTab('url');
-      setUrlIngestMode(currentUrlIngestMode || 'single');
-      setTimeout(() => {
-        if (input) {
-          input.focus();
-          if (input.value) {
-            input.select();
-          }
-        }
-      }, 60);
-    }
-
-    function closeUrlModal() {
-      closeModalAnimated('urlModal', false);
-    }
-
-    function setUrlIngestMode(mode) {
-      if (isUrlIngesting) return;
-      currentUrlIngestMode = mode;
-      const singleBtn = document.getElementById('urlModeSingleBtn');
-      const batchBtn = document.getElementById('urlModeBatchBtn');
-      const singleContainer = document.getElementById('urlSingleInputContainer');
-      const batchContainer = document.getElementById('urlBatchInputContainer');
-      const singleInput = document.getElementById('articleUrlInput');
-      const batchTextarea = document.getElementById('articleUrlsTextarea');
-
-      if (mode === 'batch') {
-        if (singleBtn) singleBtn.className = 'py-1.5 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-all flex items-center justify-center gap-1.5 cursor-pointer';
-        if (batchBtn) batchBtn.className = 'py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 bg-sky-400 text-zinc-950 shadow-sm cursor-pointer';
-        if (singleContainer) singleContainer.classList.add('hidden');
-        if (batchContainer) batchContainer.classList.remove('hidden');
-
-        if (singleInput && singleInput.value.trim() && batchTextarea && !batchTextarea.value.trim()) {
-          batchTextarea.value = singleInput.value.trim();
-        }
-        updateBatchUrlCountBadge();
-        setTimeout(() => batchTextarea?.focus(), 60);
-      } else {
-        if (singleBtn) singleBtn.className = 'py-1.5 px-3 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 bg-sky-400 text-zinc-950 shadow-sm cursor-pointer';
-        if (batchBtn) batchBtn.className = 'py-1.5 px-3 rounded-lg text-xs font-medium text-zinc-400 hover:text-zinc-200 transition-all flex items-center justify-center gap-1.5 cursor-pointer';
-        if (singleContainer) singleContainer.classList.remove('hidden');
-        if (batchContainer) batchContainer.classList.add('hidden');
-
-        if (batchTextarea && batchTextarea.value.trim() && singleInput && !singleInput.value.trim()) {
-          const extracted = extractUrlsFromText(batchTextarea.value);
-          if (extracted.length > 0) {
-            singleInput.value = extracted[0];
-          }
-        }
-        setTimeout(() => singleInput?.focus(), 60);
-      }
-    }
-
-    function updateBatchUrlCountBadge() {
-      const badge = document.getElementById('batchUrlCountBadge');
-      const textarea = document.getElementById('articleUrlsTextarea');
-      if (!badge || !textarea) return;
-      const urls = extractUrlsFromText(textarea.value);
-      const count = urls.length;
-      badge.textContent = count === 1 ? '1 link detected' : `${count} links detected`;
-      if (count > 0) {
-        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-sky-950/80 border border-sky-800 text-sky-300';
-      } else {
-        badge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-400';
-      }
-    }
-
-    function extractUrlsFromText(text) {
-      if (!text || typeof text !== 'string') return [];
-      const lines = text.split(/[\r\n]+/);
-      const results = [];
-      const seen = new Set();
-
-      for (let rawLine of lines) {
-        let line = rawLine.trim();
-        if (!line || line.startsWith('#') || line.startsWith('//')) continue;
-
-        // Strip trailing inline comments (e.g. "https://example.com/1 # comment")
-        line = line.replace(/(?:^|\s)(?:#|\/\/).*$/, '').trim();
-        if (!line) continue;
-
-        // Clean markdown link syntax: [text](url) -> url
-        let processedLine = line.replace(/\[([^\]]*)\]\(((?:https?|obsidian):\/\/[^\s)]+)\)/g, ' $2 ');
-
-        const tokens = processedLine.split(/\s+/);
-        for (let token of tokens) {
-          let cleaned = token.trim();
-          // Strip leading brackets, quotes, braces
-          cleaned = cleaned.replace(/^[<(\["'`\u201C\u2018]+/, '');
-          // Strip trailing punctuation, brackets, quotes
-          while (cleaned.length > 0) {
-            const stripped = cleaned.replace(/[.,;:!?>\]"'`\u201D\u2019]+$/, '');
-            if (stripped !== cleaned) {
-              cleaned = stripped;
-              continue;
-            }
-            if (cleaned.endsWith(')')) {
-              let openCount = (cleaned.match(/\(/g) || []).length;
-              let closeCount = (cleaned.match(/\)/g) || []).length;
-              if (closeCount > openCount) {
-                cleaned = cleaned.slice(0, -1);
-                continue;
-              }
-            }
-            break;
-          }
-          if (!cleaned) continue;
-
-          let candidate = cleaned;
-          if (!/^(?:https?|obsidian):\/\//i.test(candidate)) {
-            if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(candidate)) {
-              candidate = 'https://' + candidate;
-            }
-          }
-
-          try {
-            const parsed = new URL(candidate);
-            if (parsed.protocol === 'http:' || parsed.protocol === 'https:' || parsed.protocol === 'obsidian:') {
-              const finalUrl = parsed.toString();
-              if (!seen.has(finalUrl)) {
-                seen.add(finalUrl);
-                results.push(finalUrl);
-              }
-            }
-          } catch {
-            // Ignore non-URL tokens
-          }
-        }
-      }
-      return results;
-    }
-
-    function isLightNovelUrl(targetUrl) {
-      try {
-        const u = new URL(targetUrl.includes('://') ? targetUrl : `https://${targetUrl}`);
-        const h = u.hostname.toLowerCase();
-        const isLn = (h === 'lnori.com' || h === 'www.lnori.com') && /^\/(series|book)\/[a-zA-Z0-9_-]+/i.test(u.pathname);
-        const isEl =
-          h === 'server.elscione.com' ||
-          h === 'elscione.com' ||
-          h.endsWith('.elscione.com') ||
-          h === 'server.elsci.one' ||
-          h === 'elsci.one' ||
-          h.endsWith('.elsci.one');
-        return isLn || isEl;
-      } catch {
-        return false;
-      }
-    }
-
-    async function ingestSingleArticleUrl(targetUrl, onSubstatus) {
-      const res = await fetch('/api/ingest-url', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: targetUrl, async: true })
-      });
-      const initialData = await res.json();
-      if (!res.ok || !initialData.success) {
-        throw new Error(initialData.error || 'Failed to ingest article');
-      }
-
-      let data = initialData;
-      if (initialData.jobId) {
-        // Poll for background job completion to prevent reverse proxy timeouts
-        const pollStart = Date.now();
-        const maxPollTimeMs = 180000;
-        let terminalError = null;
-        while (Date.now() - pollStart < maxPollTimeMs) {
-          await new Promise(r => setTimeout(r, 1500));
-          let pollData = null;
-          try {
-            const pollRes = await fetch(`/api/jobs/${encodeURIComponent(initialData.jobId)}`);
-            if (pollRes.ok) {
-              pollData = await pollRes.json();
-            }
-          } catch {
-            // Transient network glitch during polling, keep polling
-          }
-
-          if (pollData) {
-            if (pollData.status === 'completed') {
-              data = pollData.book || pollData.result || pollData.job?.result || pollData;
-              data.success = true;
-              break;
-            } else if (pollData.status === 'failed') {
-              terminalError = new Error(pollData.error || pollData.job?.error || 'Article ingestion failed');
-              break;
-            } else {
-              const stateLabel = pollData.status === 'running'
-                ? 'Extracting article & generating EPUB...'
-                : 'Queued in background job queue...';
-              if (onSubstatus) onSubstatus(stateLabel);
-            }
-          }
-        }
-
-        if (terminalError) throw terminalError;
-        if (!data.title && !data.bookId) {
-          throw new Error('Article ingestion timed out waiting for background queue');
-        }
-      }
-
-      if (!data.success && !data.title && !data.bookId) {
-        throw new Error(data.error || 'Failed to ingest article');
-      }
-
-      return data;
-    }
-
-    async function handleUrlIngest(e) {
-      e.preventDefault();
-      if (isUrlIngesting) return;
-
-      const singleInput = document.getElementById('articleUrlInput');
-      const batchTextarea = document.getElementById('articleUrlsTextarea');
-      const btn = document.getElementById('urlIngestBtn');
-      const cancelBtn = document.getElementById('urlCancelBtn');
-      const status = document.getElementById('urlIngestStatus');
-
-      let rawText = '';
-      if (currentUrlIngestMode === 'batch') {
-        rawText = batchTextarea ? batchTextarea.value.trim() : '';
-      } else {
-        rawText = singleInput ? singleInput.value.trim() : '';
-        if (!rawText && batchTextarea && batchTextarea.value.trim()) {
-          rawText = batchTextarea.value.trim();
-        }
-      }
-
-      const urls = extractUrlsFromText(rawText);
-      if (urls.length === 0) {
-        status.className = 'text-xs p-3 rounded-xl border bg-rose-950/40 border-rose-800 text-rose-300';
-        setHtml(status, `<div class="flex items-center gap-2">${svgIcon('triangle-exclamation', 'w-4 h-4 text-rose-400')} <span>Please enter or paste at least one valid article URL.</span></div>`);
-        status.classList.remove('hidden');
-        return;
-      }
-
-      // Preserve existing Light Novel routing for single lnori.com / elscione.com URLs
-      if (urls.length === 1 && isLightNovelUrl(urls[0])) {
-        closeUrlModal();
-        openLnoriModal(urls[0]);
-        showToast('Switched to Light Novel Ingestion');
-        return;
-      }
-
-      isUrlIngesting = true;
-      btn.disabled = true;
-      if (cancelBtn) cancelBtn.textContent = 'Close';
-      const total = urls.length;
-
-      status.className = 'text-xs p-3.5 rounded-xl border bg-zinc-900 border-zinc-700 text-zinc-300 space-y-3';
-      status.classList.remove('hidden');
-
-      const results = [];
-      let successCount = 0;
-      let failCount = 0;
-
-      const renderBatchLiveProgress = (currentIndex, currentUrl, substatusText) => {
-        const step = currentIndex + 1;
-        const percent = Math.round(((currentIndex) / total) * 100);
-        const progressHtml = `
-          <div class="space-y-2">
-            <div class="flex items-center justify-between text-xs">
-              <span class="font-bold text-white flex items-center gap-1.5">
-                ${svgIcon('spinner', 'w-3.5 h-3.5 animate-spin text-sky-400')}
-                <span>Ingesting link ${step} of ${total}</span>
-              </span>
-              <span class="font-mono text-sky-400 font-semibold">${percent}%</span>
-            </div>
-            <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-              <div class="h-full bg-sky-400 rounded-full transition-all duration-300" style="width: ${percent}%;"></div>
-            </div>
-            <div class="font-mono text-[11px] text-zinc-400 truncate" title="${escapeHtml(currentUrl)}">
-              ${escapeHtml(currentUrl)}
-            </div>
-            <div class="text-[11px] text-zinc-400 flex items-center gap-1.5">
-              ${svgIcon('rss', 'w-3 h-3 text-zinc-500')}
-              <span>${escapeHtml(substatusText || 'Extracting article text & generating EPUB...')}</span>
-            </div>
-          </div>
-          ${results.length > 0 ? `
-            <div class="pt-2 border-t border-zinc-800/80 space-y-1.5 max-h-36 overflow-y-auto pr-1">
-              <div class="text-[10px] font-semibold text-zinc-400 uppercase tracking-wider">Processed so far (${results.length}/${total})</div>
-              ${results.map(r => `
-                <div class="flex items-center justify-between gap-2 text-[11px] py-1 px-2 rounded-lg bg-zinc-950/60 border ${r.success ? 'border-emerald-900/40 text-emerald-300' : 'border-rose-900/40 text-rose-300'}">
-                  <div class="flex items-center gap-1.5 truncate">
-                    ${r.success ? svgIcon('check', 'w-3 h-3 text-emerald-400 shrink-0') : svgIcon('xmark', 'w-3 h-3 text-rose-400 shrink-0')}
-                    <span class="truncate">${escapeHtml(r.success ? r.title : r.url)}</span>
-                  </div>
-                  <span class="shrink-0 font-mono text-[10px] ${r.success ? 'text-emerald-400' : 'text-rose-400'}">${r.success ? 'Saved' : 'Failed'}</span>
-                </div>
-              `).join('')}
-            </div>
-          ` : ''}
-        `;
-        setHtml(status, progressHtml);
-      };
-
-      try {
-        for (let i = 0; i < total; i++) {
-          const url = urls[i];
-          setHtml(btn, `${svgIcon('spinner', 'w-3.5 h-3.5 animate-spin text-zinc-950')} <span>Ingesting (${i + 1}/${total})...</span>`);
-
-          if (isLightNovelUrl(url)) {
-            results.push({
-              url,
-              success: false,
-              error: 'Light Novel URL — use "Add from Lnori" modal for series downloads'
-            });
-            failCount++;
-            continue;
-          }
-
-          renderBatchLiveProgress(i, url, 'Starting extraction...');
-
-          try {
-            const data = await ingestSingleArticleUrl(url, (substatus) => {
-              renderBatchLiveProgress(i, url, substatus);
-            });
-            results.push({
-              url,
-              success: true,
-              title: data.title || 'Untitled Article',
-              authors: data.authors || 'Unknown',
-              readTimeMinutes: data.readTimeMinutes || 0,
-              wordCount: data.wordCount || 0,
-              bookId: data.bookId
-            });
-            successCount++;
-          } catch (err) {
-            results.push({
-              url,
-              success: false,
-              error: formatCleanErrorMessage(err.message)
-            });
-            failCount++;
-          }
-        }
-
-        // Processing finished! Update catalog cache and init if any succeeded
-        if (successCount > 0) {
-          tgHaptic.success();
-          invalidateCatalogCache();
-          await init();
-          showToast(total === 1 ? `Ingested "${results[0].title}"!` : `Ingested ${successCount} of ${total} articles!`);
-        } else {
-          tgHaptic.error();
-        }
-
-        // Render completion card without dismissing modal
-        if (total === 1) {
-          const singleRes = results[0];
-          if (singleRes.success) {
-            status.className = 'text-xs p-3.5 rounded-xl border bg-emerald-950/40 border-emerald-800 text-emerald-300 space-y-2';
-            const detailsLink = singleRes.bookId ? `<a href="#book_id=${singleRes.bookId}&panel=book_details" onclick="closeUrlModal()" class="underline font-bold ml-1 text-emerald-200">View Book Details</a>` : '';
-            setHtml(status, `
-              <div class="flex items-start gap-2.5">
-                <div class="w-6 h-6 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
-                  ${svgIcon('check', 'w-3.5 h-3.5 text-emerald-400')}
-                </div>
-                <div>
-                  <strong class="text-emerald-200">Article Ingested Successfully</strong>
-                  <div class="mt-1 text-[11px] text-zinc-300">"${escapeHtml(singleRes.title)}" by <em>${escapeHtml(singleRes.authors || 'Unknown')}</em> (~${singleRes.readTimeMinutes || 0} min read, ${singleRes.wordCount || 0} words). ${detailsLink}</div>
-                </div>
-              </div>
-            `);
-            if (singleInput) singleInput.value = '';
-            if (batchTextarea) batchTextarea.value = '';
-            updateBatchUrlCountBadge();
-          } else {
-            status.className = 'text-xs p-3.5 rounded-xl border bg-rose-950/40 border-rose-800 text-rose-300 space-y-2';
-            setHtml(status, `
-              <div class="flex items-start gap-2.5">
-                <div class="w-6 h-6 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
-                  ${svgIcon('xmark', 'w-3.5 h-3.5 text-rose-400')}
-                </div>
-                <div>
-                  <strong class="text-rose-200">Ingestion Failed</strong>
-                  <div class="mt-1 text-[11px] text-rose-300">${escapeHtml(singleRes.error)}</div>
-                </div>
-              </div>
-            `);
-          }
-        } else {
-          const isAllSuccess = failCount === 0;
-          const isAllFail = successCount === 0;
-          const bannerClass = isAllSuccess
-            ? 'bg-emerald-950/40 border-emerald-800 text-emerald-300'
-            : (isAllFail ? 'bg-rose-950/40 border-rose-800 text-rose-300' : 'bg-amber-950/40 border-amber-800 text-amber-300');
-
-          status.className = `text-xs p-3.5 rounded-xl border ${bannerClass} space-y-3`;
-          const summaryTitle = isAllSuccess
-            ? `Batch Complete: All ${successCount} articles saved to library`
-            : (isAllFail
-              ? `Batch Ingestion Failed: 0 of ${total} articles saved`
-              : `Batch Ingestion Finished: ${successCount} of ${total} articles saved (${failCount} failed)`);
-
-          const completionHtml = `
-            <div>
-              <div class="flex items-center gap-2 font-bold text-sm">
-                ${isAllSuccess ? svgIcon('check', 'w-4 h-4 text-emerald-400') : (isAllFail ? svgIcon('xmark', 'w-4 h-4 text-rose-400') : svgIcon('triangle-exclamation', 'w-4 h-4 text-amber-400'))}
-                <span>${summaryTitle}</span>
-              </div>
-              <div class="mt-1 text-[11px] text-zinc-300">
-                Processed ${total} URLs sequentially. EPUB files synced to your Calibre library.
-              </div>
-            </div>
-
-            <!-- Itemized Result List -->
-            <div class="space-y-1.5 max-h-52 overflow-y-auto pr-1">
-              ${results.map(r => `
-                <div class="p-2.5 rounded-xl bg-zinc-950/80 border ${r.success ? 'border-emerald-900/60' : 'border-rose-900/60'} flex items-start justify-between gap-2.5">
-                  <div class="flex items-start gap-2 min-w-0">
-                    <div class="w-5 h-5 rounded-full ${r.success ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'} flex items-center justify-center shrink-0 mt-0.5">
-                      ${r.success ? svgIcon('check', 'w-3 h-3') : svgIcon('xmark', 'w-3 h-3')}
-                    </div>
-                    <div class="min-w-0">
-                      ${r.success
-                        ? `<div class="font-bold text-zinc-100 text-xs truncate">"${escapeHtml(r.title)}"</div>
-                           <div class="text-[11px] text-zinc-400 truncate">${escapeHtml(r.authors || 'Unknown')} • ~${r.readTimeMinutes || 0}m read (${r.wordCount || 0}w)</div>`
-                        : `<div class="font-mono text-[11px] text-zinc-300 truncate" title="${escapeHtml(r.url)}">${escapeHtml(r.url)}</div>
-                           <div class="text-[11px] text-rose-400 mt-0.5">${escapeHtml(r.error)}</div>`
-                      }
-                    </div>
-                  </div>
-                  ${r.success && r.bookId ? `
-                    <a href="#book_id=${r.bookId}&panel=book_details" onclick="closeUrlModal()" class="shrink-0 px-2 py-1 bg-emerald-950/60 hover:bg-emerald-900 text-emerald-300 text-[10px] font-bold rounded-lg border border-emerald-800 transition-colors">
-                      View
-                    </a>
-                  ` : ''}
-                </div>
-              `).join('')}
-            </div>
-          `;
-          setHtml(status, completionHtml);
-
-          if (isAllSuccess) {
-            if (singleInput) singleInput.value = '';
-            if (batchTextarea) batchTextarea.value = '';
-            updateBatchUrlCountBadge();
-          } else {
-            const failedUrls = results.filter(r => !r.success).map(r => r.url);
-            if (batchTextarea && failedUrls.length > 0) {
-              batchTextarea.value = failedUrls.join('\n');
-              updateBatchUrlCountBadge();
-            }
-          }
-        }
-      } catch (err) {
-        tgHaptic.error();
-        status.className = 'text-xs p-3.5 rounded-xl border bg-rose-950/40 border-rose-800 text-rose-300 space-y-2';
-        setHtml(status, `
-          <div class="flex items-start gap-2.5">
-            <div class="w-6 h-6 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0 mt-0.5">
-              ${svgIcon('xmark', 'w-3.5 h-3.5 text-rose-400')}
-            </div>
-            <div>
-              <strong class="text-rose-200">Batch Ingestion Error</strong>
-              <div class="mt-1 text-[11px] text-rose-300">${escapeHtml(formatCleanErrorMessage(err.message))}</div>
-            </div>
-          </div>
-        `);
-      } finally {
-        isUrlIngesting = false;
-        btn.disabled = false;
-        setHtml(btn, `${svgIcon('file-arrow-down', 'w-3.5 h-3.5 text-zinc-950')} <span id="urlIngestBtnLabel">Convert &amp; Ingest</span>`);
-      }
+    function closeTextModal() {
+      closeModalAnimated('textModal', false);
     }
 
     async function handleTextIngest(e) {
@@ -9412,7 +9157,7 @@
         tgHaptic.success();
         invalidateCatalogCache();
         status.className = 'text-xs p-3.5 rounded-xl border bg-emerald-950/40 border-emerald-800 text-emerald-300';
-        const detailsLink = data.bookId ? `<a href="#book_id=${data.bookId}&panel=book_details" onclick="closeUrlModal()" class="underline font-bold ml-1 text-emerald-200">View Book Details</a>` : '';
+        const detailsLink = data.bookId ? `<a href="#book_id=${data.bookId}&panel=book_details" onclick="closeTextModal()" class="underline font-bold ml-1 text-emerald-200">View Book Details</a>` : '';
         setHtml(status, `<div><strong>Text Ingested Successfully</strong><div class="mt-1 text-[11px] text-zinc-300">"${escapeHtml(data.title)}" by <em>${escapeHtml(data.authors || 'Unknown')}</em> (~${data.readTimeMinutes || 0} min read, ${data.wordCount || 0} words). ${detailsLink}</div></div>`);
         showToast(`Ingested "${data.title}"!`);
         titleInput.value = '';

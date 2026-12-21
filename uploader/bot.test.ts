@@ -384,21 +384,11 @@ describe("Telegram Mini App (TMA) Integration", () => {
     expect(html).not.toContain("style=\"--popup-bg-image: url('data:image");
   });
 
-  it("index.html implements Apple visionOS Floating Island Capsule navigation (WWDC fluid design, translucent glass, structured tabs, tactile feedback)", () => {
+  it("index.html keeps Bookshelf navigation separate from shelf filters", () => {
     const htmlPath = path.join((import.meta as any).dir, "index.html");
     const html = fs.readFileSync(htmlPath, "utf8");
-
-    // 1. Centered suspended glass capsule & translucent materials
-    expect(html).toContain("visionos-capsule");
-    expect(html).toContain("visionos-nav-container");
-    expect(html).toContain("bg-zinc-900/80");
-    expect(html).toContain("backdrop-blur-2xl");
-    expect(html).toContain("border-white/10");
-    expect(html).toContain("shadow-2xl");
-    expect(html).toContain("rounded-full");
-    expect(html).toContain("p-1.5");
-    expect(html).toContain('role="tablist"');
-
+    expect(html).toContain('id="shelfHome"');
+    expect(html).toContain('id="shelfCategories"');
     // 2. Structured tabs and badges
     // Tab 1: All Volumes with formatted count badge
     expect(html).toContain('id="chip-all"');
@@ -419,8 +409,7 @@ describe("Telegram Mini App (TMA) Integration", () => {
     expect(html).toContain('id="quickReadingCount"');
     expect(html).toContain("visionos-badge-reading");
 
-    // Subtle vertical divider
-    expect(html).toContain("h-4 w-px bg-white/10");
+    expect(html).toContain('id="shelfTools"');
 
     // Primary categories: Light Novels and Burmese
     expect(html).toContain('id="chip-ln"');
@@ -439,11 +428,7 @@ describe("Telegram Mini App (TMA) Integration", () => {
     expect(html).toContain(".visionos-tab:focus-visible");
     expect(html).toContain("outline: 2px solid #38bdf8");
 
-    // 4. Accessibility & Mobile scrolling invariants
-    expect(html).toContain(".visionos-tab .animate-pulse");
-    expect(html).toContain(".visionos-capsule");
-    expect(html).toContain("scroll-padding-left: 0.5rem");
-    expect(html).toContain("justify-content: flex-start");
+    expect(html).toContain('#shelfBar nav');
 
     // 5. Compatibility elements for facets & legacy queries
     expect(html).toContain('id="quickFilterCompat"');
@@ -462,21 +447,16 @@ describe("Telegram Mini App (TMA) Integration", () => {
 
     // 8. Discover tab integrated into capsule alongside All Volumes and Reading
     expect(html).toContain('id="chip-discover"');
-    expect(html).toContain('visionos-tab-discover');
-    expect(html).toContain('id="quickDiscoverBadge"');
+    expect(html).toContain('id="continueShelf"');
     expect(html).toContain("switchView('discover')");
   });
 
-  it("index.html implements Apple-aesthetic Discover shelf (VisionOS capsule tab, Trending vs New Releases segregated feeds, multi-facet filtering, rich cards, #discoverModal, and 1-click ingest)", () => {
+  it("index.html retains novel feeds, filters, volume preview and ingestion in Discover", () => {
     const htmlPath = path.join((import.meta as any).dir, "index.html");
     const html = fs.readFileSync(htmlPath, "utf8");
 
-    // 1. VisionOS Capsule Navigation Integration
     expect(html).toContain('id="chip-discover"');
-    expect(html).toContain('class="visionos-tab visionos-tab-discover"');
-    expect(html).toContain("Discover");
-    expect(html).toContain(".visionos-tab-discover:hover");
-    expect(html).toContain(".visionos-tab-discover.visionos-tab-active");
+    expect(html).toContain('id="novelTools"');
 
     // 2. Separate "Trending" vs "New Releases" Segmented Controls
     expect(html).toContain('id="discoverView"');
@@ -492,11 +472,9 @@ describe("Telegram Mini App (TMA) Integration", () => {
     // 3. Interactive Multi-Facet Filters Bar
     // Source filter buttons
     expect(html).toContain('id="discoverSource-all"');
-    expect(html).toContain('id="discoverSource-lnori"');
-    expect(html).toContain('id="discoverSource-elscione"');
+    expect(html).toContain('id="discoverSourceControls"');
     expect(html).toContain("setDiscoverSourceFilter('all')");
-    expect(html).toContain("setDiscoverSourceFilter('lnori')");
-    expect(html).toContain("setDiscoverSourceFilter('elscione')");
+    expect(html).toContain('renderDiscoverSourceControls()');
 
     // Library status buttons
     expect(html).toContain('id="discoverStatus-all"');
@@ -558,30 +536,15 @@ describe("Telegram Mini App (TMA) Integration", () => {
     expect(html).toContain("closeDiscoverModal()");
   });
 
-  it("harmonizes header and navigation with visionOS glass tokens and Proposal 1 muted pastel accent tones", () => {
+  it("harmonizes header and navigation with the approved Bookshelf", () => {
     const htmlPath = path.join((import.meta as any).dir, "index.html");
     const html = fs.readFileSync(htmlPath, "utf8");
-
-    // 1. Row 1 (Brand & Actions): Sleek brand with muted warm gold pastel accent
-    expect(html).toContain("bg-amber-400/10 border border-amber-400/25 text-amber-300");
-
-    // Re-skinned + Add button: Apple frosted glass pill (not harsh opaque white)
-    expect(html).toContain("rounded-full text-xs font-semibold bg-white/15 hover:bg-white/20 border border-white/20 text-white");
-
-    // Re-skinned Kindle status pill: rounded-full with muted pastel amber
-    expect(html).toContain('id="kindleStatusBtn"');
-    expect(html).toContain("rounded-full text-amber-300 hover:text-amber-200 bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/25");
-
-    // Re-skinned Guide button: rounded-full with frosted glass tokens
-    expect(html).toContain("rounded-full text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10");
-
-    // Single visible Filter button in capsule; Row 1 has duplicate removed while keeping compat in #quickFilterCompat
-    const row1Html = html.split('<!-- Top Row (Brand & Actions) -->')[1]?.split('<!-- Second Row')[0] || '';
-    expect(row1Html).not.toContain('id="filterBtn"');
-    const compatHtml = html.split('id="quickFilterCompat"')[1]?.split('</nav>')[0] || '';
-    expect(compatHtml).toContain('id="filterBtn"');
-
-    // 2. Row 2 (Search Bar): Organic rounded pill matching visionOS glass tokens
+    const header = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    for (const id of ['shelfHome','shelfAdd','shelfMore','kindleStatusBtn','storageBtn','readingStatsBtn','themeSwitch','chip-discover']) {
+      expect(header).toContain('id="' + id + '"');
+    }
+    expect(header).toContain('openGuideModal()');
+    expect(header).not.toContain('id="capsuleFilterBtn"');
     expect(html).toContain('id="searchInputDesktop"');
     expect(html).toContain("rounded-full border border-white/10 backdrop-blur-xl shadow-inner text-zinc-100");
 
@@ -642,44 +605,13 @@ describe("Telegram Mini App (TMA) Integration", () => {
     expect(html).toContain(".border-sky-400\\/40 { border-color: rgba(56, 189, 248, 0.40); }");
   });
 
-  it("implements + Link quick action pill in navigation header and global URL paste listener for quick link entry", () => {
+  it("Bookshelf Add retains Markdown and novel intake without global URL interception", () => {
     const htmlPath = path.join((import.meta as any).dir, "index.html");
     const html = fs.readFileSync(htmlPath, "utf8");
-
-    // 1. Dedicated + Link frosted glass action pill in header
-    expect(html).toContain('id="quickLinkBtn"');
-    expect(html).toContain('onclick="openUrlModal()"');
-    expect(html).toContain("+ Link");
-    expect(html).toContain("#icon-link");
-    expect(html).toContain("rounded-full text-xs font-semibold bg-white/10 hover:bg-white/15 border border-white/15 text-white");
-
-    // 2. Open URL modal function signature supports optional prefill URL
-    expect(html).toContain("function openUrlModal(initialUrl = '')");
-    expect(html).toContain("input.value = urlToPrefill");
-
-    // 3. Global window paste event listener & URL extraction
-    expect(html).toContain("function extractHttpUrl(text)");
-    expect(html).toContain("window.addEventListener('paste', (e) => {");
-    expect(html).toContain("isEditable");
-    expect(html).toContain("openUrlModal(url)");
-
-    // 4. Verify URL extraction algorithm behavior
-    const extractUrlMatch = html.match(/function extractHttpUrl\(text\) \{([\s\S]*?)\n    \}/);
-    expect(extractUrlMatch).toBeTruthy();
-
-    const extractHttpUrl = new Function("text", `${extractUrlMatch![1]}`);
-
-    expect(extractHttpUrl("https://example.com/article/123")).toBe("https://example.com/article/123");
-    expect(extractHttpUrl("http://techblog.org/post?id=42")).toBe("http://techblog.org/post?id=42");
-    expect(extractHttpUrl("Check out this article: https://news.site.com/story.html")).toBe("https://news.site.com/story.html");
-    expect(extractHttpUrl("https://site.org/post.)")).toBe("https://site.org/post");
-    expect(extractHttpUrl("https://en.wikipedia.org/wiki/Rust_(programming_language)")).toBe("https://en.wikipedia.org/wiki/Rust_(programming_language)");
-    expect(extractHttpUrl("Check (https://en.wikipedia.org/wiki/Rust_(programming_language)) here")).toBe("https://en.wikipedia.org/wiki/Rust_(programming_language)");
-    expect(extractHttpUrl("just normal text without link")).toBeNull();
-    expect(extractHttpUrl("123456")).toBeNull();
-    expect(extractHttpUrl("ftp://files.example.com")).toBeNull();
-    expect(extractHttpUrl("")).toBeNull();
-    expect(extractHttpUrl(null)).toBeNull();
+    expect(html).toContain('id="addMarkdown"');
+    expect(html).toContain('openLnoriModal()');
+    expect(html).not.toContain('quickLinkBtn');
+    expect(html).not.toContain("window.addEventListener('paste'");
   });
 
   it("visionOS Floating Island Capsule state machine and filtering invariants execute correctly", () => {
@@ -1107,7 +1039,7 @@ describe("Webpage Manual & KOReader Connection Section (index.html)", () => {
     expect(html).toContain("openGuideModal");
     expect(html).toContain("closeGuideModal");
     expect(html).toContain(
-      "'filterDrawer', 'bookDetailModal', 'urlModal', 'uploadModal', 'editModal', 'guideModal'",
+      "'filterDrawer', 'bookDetailModal', 'textModal', 'uploadModal', 'editModal', 'guideModal'",
     );
     expect(html).toContain("closeGuideModal();");
 
@@ -1714,12 +1646,12 @@ describe("Retry Import Actions & Telegram Bot Handling", () => {
     const htmlPath = path.join(import.meta.dir, "index.html");
     const htmlContent = fs.readFileSync(htmlPath, "utf8");
 
-    const match = htmlContent.match(/const coverSrc = book\.cover \? [^:]+ : ("[^"]+"|\'[^\']+\');/);
-    expect(match).not.toBeNull();
-    const fallbackLiteral = match![1];
-    expect(fallbackLiteral).toContain("data:image/svg+xml;utf8,%3Csvg");
-    const inner = fallbackLiteral.slice(1, -1);
-    expect(inner).not.toContain('"');
+    const code = htmlContent.slice(htmlContent.indexOf('function escapeXml('), htmlContent.indexOf('function getCoverPlaceholderDataUri('));
+    const fallback = new Function(code + 'return generateFallbackCoverSvg;')();
+    const uri = fallback('"<Book>', 'A & B');
+    expect(uri.startsWith('data:image/svg+xml;charset=utf-8,%3Csvg')).toBe(true);
+    expect(uri).not.toContain('"');
+    expect(decodeURIComponent(uri)).toContain('&lt;Book&gt;');
     expect(htmlContent).not.toContain('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"');
   });
 
