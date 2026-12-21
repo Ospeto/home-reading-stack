@@ -5808,7 +5808,7 @@ function LightHouse:onNetworkConnected()
     if self._outbox_flush_scheduled then return end
     if not self:autoSyncHighlightsEnabled() then return end
     if Outbox.count(G_reader_settings) == 0 then return end
-    if not Client.isConfigured(config) or not NetworkMgr:isOnline() then return end
+    if not Client.isConfigured(config) then return end
 
     local seen = {}
     self._outbox_flush_scheduled = true

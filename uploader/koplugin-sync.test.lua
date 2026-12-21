@@ -805,6 +805,7 @@ local function wifi_setup(paths, options)
         read_paths = {},
         post_paths = {},
         fail_after = options.fail_after,
+        post_failures = options.post_failures or {},
         unreadable = options.unreadable or {},
     }
 
@@ -838,6 +839,9 @@ local function wifi_setup(paths, options)
         state.timeouts[#state.timeouts + 1] = timeout
         if state.fail_after and state.posts > state.fail_after then
             return nil, "timeout"
+        end
+        if state.post_failures[state.posts] then
+            return nil, state.post_failures[state.posts]
         end
         return '{"success":true}', nil
     end
@@ -955,6 +959,76 @@ test("wifi.finite_progress_with_unreadable_records", function()
     check(state.reads <= 8, "the pass must not cycle through unreadable records indefinitely")
     check(list_contains(Outbox.list(settings), paths[4]) == false,
         "the healthy path must leave the queue")
+end)
+
+test("wifi.invalid_json_at_head_does_not_block_healthy_book", function()
+    local paths = { "/wifi/invalid-json.epub", "/wifi/healthy-after-invalid-json.epub" }
+    local LightHouse, settings, state = wifi_setup(paths, {
+        post_failures = { [1] = "invalid_json" },
+    })
+    LightHouse:onNetworkConnected()
+    drain_scheduled(20)
+    equal(state.reads, 2, "a record-local invalid_json must not stop inspection of the next path")
+    equal(state.posts, 2, "the healthy path after invalid_json must POST")
+    equal(Outbox.count(settings), 1, "the record-local failure must remain queued")
+    equal(Outbox.list(settings)[1], paths[1], "the failed path must stay at the head")
+end)
+
+test("wifi.http_413_at_head_does_not_block_healthy_book", function()
+    local paths = { "/wifi/http-413.epub", "/wifi/healthy-after-http-413.epub" }
+    local LightHouse, settings, state = wifi_setup(paths, {
+        post_failures = { [1] = "http_413" },
+    })
+    LightHouse:onNetworkConnected()
+    drain_scheduled(20)
+    equal(state.reads, 2, "a record-local http_413 must not stop inspection of the next path")
+    equal(state.posts, 2, "the healthy path after http_413 must POST")
+    equal(Outbox.count(settings), 1, "the record-local failure must remain queued")
+    equal(Outbox.list(settings)[1], paths[1], "the failed path must stay at the head")
+end)
+
+test("wifi.record_payload_rejections_do_not_block_healthy_book", function()
+    for _, reason in ipairs({ "http_400", "http_422" }) do
+        local paths = { "/wifi/" .. reason .. ".epub", "/wifi/healthy-after-" .. reason .. ".epub" }
+        local LightHouse, settings, state = wifi_setup(paths, {
+            post_failures = { [1] = reason },
+        })
+        LightHouse:onNetworkConnected()
+        drain_scheduled(20)
+        equal(state.reads, 2, reason .. " must not stop inspection of the next path")
+        equal(state.posts, 2, "the healthy path after " .. reason .. " must POST")
+        equal(Outbox.count(settings), 1, reason .. " must remain queued")
+    end
+end)
+
+test("wifi.blocking_errors_still_stop_batch", function()
+    for _, reason in ipairs({
+        "http_401", "http_403", "http_429", "http_500", "http_503",
+        "network_error: timeout", "timeout", "html_response", "http_404",
+    }) do
+        local paths = { "/wifi/blocked.epub", "/wifi/untouched-after-block.epub" }
+        local LightHouse, settings, state = wifi_setup(paths, {
+            post_failures = { [1] = reason },
+        })
+        LightHouse:onNetworkConnected()
+        if #scheduled > 0 then run_next_scheduled() end
+        equal(state.reads, 1, reason .. " must stop before inspecting the next path")
+        equal(state.posts, 1, reason .. " must not POST the next path")
+        equal(Outbox.count(settings), 2, reason .. " must retain every pending path")
+        equal(#scheduled, 0, reason .. " must stop instead of looping")
+    end
+end)
+
+test("wifi.late_online_during_initial_delay_runs_callback", function()
+    local LightHouse, settings, state = wifi_setup(
+        { "/wifi/late-online.epub" }, { online = false })
+    LightHouse:onNetworkConnected()
+    equal(#scheduled, 1, "an offline event must still arm the delayed callback")
+    state.online = true
+    drain_scheduled(20)
+    equal(state.reads, 1, "the callback must recheck connectivity and inspect the queued path")
+    equal(state.posts, 1, "the queued path must sync once connectivity arrives")
+    equal(Outbox.count(settings), 0, "the synced path must leave the queue")
 end)
 
 test("wifi.disabled_auto_sync_does_nothing", function()

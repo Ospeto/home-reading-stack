@@ -140,6 +140,13 @@ function Sync.syncBookHighlights(deps, record, options)
     return true, "synced", #payload.entries
 end
 
+local RECORD_LOCAL_SYNC_FAILURES = {
+    invalid_json = true,
+    http_400 = true,
+    http_413 = true,
+    http_422 = true,
+}
+
 --- Flushes pending offline highlight syncs queued when closing books offline.
 -- @tparam table deps { config, Client, JSON, settings, logger, NetworkMgr, Sidecar }
 -- @tparam[opt] table options { silent = boolean, timeout = number, limit = number, seen = table }
@@ -195,7 +202,7 @@ function Sync.flushHighlightOutbox(deps, options, syncOne)
                             if reason == "synced" then
                                 flushed = flushed + 1
                             end
-                        else
+                        elseif RECORD_LOCAL_SYNC_FAILURES[reason] ~= true then
                             failure = reason or "sync_failed"
                             break
                         end
