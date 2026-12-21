@@ -1,3 +1,4 @@
+import { resolveCanonicalVolumeKey } from "./volume-model";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -21,8 +22,8 @@ import {
 import {
   streamResponseToFile,
   runCalibredb,
-  isVolumeAlreadyInCalibre,
-  resolveIngestVolumeAssignment,
+  planNovelDownloads,
+  checkManifestSize,
   getSipsPath,
   composeSignal,
   escapeTelegramMarkdown,
@@ -39,7 +40,7 @@ const SUBPROCESS_MAX_BUFFER = 16 * 1024 * 1024;
 const PYTHON_PROBE_TIMEOUT_MS = 8_000;
 const PROXY_PROBE_TIMEOUT_MS = 400;
 const PROXY_HEALTH_TTL_MS = 30_000;
-export const MAX_VOLUMES_PER_REQUEST = 50;
+export { MAX_VOLUMES_PER_REQUEST } from "./lnori";
 
 /** Machine-readable codes so callers (and the reader-facing classifier) can name the real cause. */
 export const ELSCIONE_PYTHON_DEPENDENCY_CODE = "ELSCIONE_PYTHON_DEPENDENCY_MISSING";
@@ -1099,6 +1100,10 @@ export async function runElscioneHelperManifest(
   if (!parsed.success || !Array.isArray(parsed.volumes)) {
     throw new Error(parsed.error || "Elscione helper returned unsuccessful manifest");
   }
+  if (/Truncating \d+ volumes to MAX_VOLUMES_PER_REQUEST/.test(res.stderr || "")) {
+    throw new Error("Elscione helper truncated the manifest");
+  }
+  checkManifestSize(parsed.volumes.length);
 
   const parsedUrl = parseElscioneUrl(url);
   const targetFolder = parsedUrl && !parsedUrl.isEpub ? parsedUrl.folderPath : null;
@@ -1397,6 +1402,8 @@ export async function extractElscioneManifest(
     rawItems = Object.values(itemsContainer);
   }
 
+  checkManifestSize(rawItems.length);
+
   interface RawItemInfo {
     volNum: number | undefined;
     partNum: number | undefined;
@@ -1501,14 +1508,6 @@ export async function extractElscioneManifest(
       size: item.size,
     });
     nextExtraIndex++;
-  }
-
-  // Enforce MAX_VOLUMES_PER_REQUEST bound for safety parity with Lnori
-  if (epubItems.length > MAX_VOLUMES_PER_REQUEST) {
-    console.warn(
-      `[Elscione] Series has ${epubItems.length} volumes, truncating to maximum allowed (${MAX_VOLUMES_PER_REQUEST})`,
-    );
-    epubItems.length = MAX_VOLUMES_PER_REQUEST;
   }
 
   return {
@@ -1895,7 +1894,12 @@ export async function ingestElscioneSeries(
   });
 
   const manifest = await extractElscioneManifest(normalizedUrl, dependencies);
-  const totalCount = manifest.volumes.length;
+  const plan = planNovelDownloads(manifest.seriesTitle, manifest.isSingleVolume, manifest.volumes.map(vol => ({
+    item: vol, label: vol.filename, partNumber: vol.partNumber, fallbackTitle: vol.title,
+    number: resolveCanonicalVolumeKey(vol.filename, manifest.seriesTitle)?.volume
+      ?? extractVolumeNumberFromFilename(vol.filename) ?? extractVolumeNumberFromFilename(vol.filename.replace(/[-_]+/g, " ")),
+  })), dependencies);
+  const totalCount = plan.missing.length;
 
   await reportProgress(onProgress, {
     phase: "manifest",
@@ -1905,9 +1909,10 @@ export async function ingestElscioneSeries(
     data: {
       seriesTitle: manifest.seriesTitle,
       totalCount,
-      volumes: manifest.volumes.map((v) => ({
-        volumeNumber: v.volumeNumber,
-        filename: v.filename,
+      preserved: plan.preserved,
+      volumes: plan.missing.map(({ item, assignment }) => ({
+        volumeNumber: assignment.key.volume,
+        filename: item.filename,
       })),
     },
   });
@@ -1919,40 +1924,22 @@ export async function ingestElscioneSeries(
   await fs.promises.mkdir(workDir, { recursive: true });
 
   let importedCount = 0;
-  let skippedExisting = 0;
+  let skippedExisting = plan.preserved;
   let skippedErrors = 0;
   const calibreBookIds: number[] = [];
   let seriesAuthor = "Unknown";
   const seriesCache = new Map<string, { description: string; coverUrl?: string; source?: string }>();
 
   try {
-    for (let i = 0; i < manifest.volumes.length; i++) {
+    for (let i = 0; i < totalCount; i++) {
       if (dependencies?.signal?.aborted) {
         throw new Error("Elscione ingestion aborted by client");
       }
 
-      const vol = manifest.volumes[i];
-      const volNum = vol.volumeNumber;
-      // One volume model for every source: a part-local volume keeps its part namespace and the
-      // assignment tells Calibre what flat `series_index` stores for it.
-      const assignment = resolveIngestVolumeAssignment(manifest.seriesTitle, {
-        volumeNumber: volNum,
-        title: vol.title,
-        partNumber: vol.partNumber,
-      });
-      const title = assignment.title;
-      const seriesIndex = assignment.seriesIndex;
-
-      // Pre-download duplicate check
-      if (
-        isVolumeAlreadyInCalibre(
-          manifest.seriesTitle,
-          assignment.key.volume,
-          title,
-          dependencies,
-          assignment.key.namespace,
-        )
-      ) {
+      const { item: vol, assignment } = plan.missing[i];
+      const volNum = assignment.key.volume;
+      const { title, seriesIndex } = assignment;
+      if (plan.nowOwned(assignment)) {
         console.log(
           `[Elscione] Volume ${volNum} of "${manifest.seriesTitle}" already in library, skipping`,
         );
@@ -2244,9 +2231,6 @@ export async function ingestElscioneSeries(
   }
 
   const totalSkipped = skippedExisting + skippedErrors;
-  const manifestVolumes = manifest.volumes
-    .map((v) => v.volumeNumber)
-    .filter((v) => typeof v === "number" && !isNaN(v) && v >= 0);
   const finalResult: ElscioneIngestResult = {
     // Succeeded if at least one book was imported, OR if volumes already existed and there were no unhandled download/import errors
     success: importedCount > 0 || (skippedExisting > 0 && skippedErrors === 0),
@@ -2257,7 +2241,7 @@ export async function ingestElscioneSeries(
     duplicateCount: skippedExisting,
     skippedErrors,
     totalCount,
-    volumes: manifestVolumes,
+    volumes: plan.volumes,
     tags: ["Light Novel", "Elscione"],
     calibreBookIds,
   };

@@ -3801,6 +3801,7 @@
             <div>• <strong>Real Download Sources Guarantee:</strong> Feeds are strictly anchored to real, existing series on Elsci.one and Lnori (indexed directly against 1200+ Elscione folders and 880+ Lnori series with zero synthetic URLs), preferring Elsci.one as primary download source whenever available on both.</div>
             <div>• <strong>Two-Chip Ownership Vocabulary &amp; Card-Level Volume Visibility:</strong> every surface answers two questions with two chips. A cover carries exactly one <em>ownership</em> chip — <code class="text-zinc-200">Available</code>, <code class="text-zinc-200">Owned X/Y</code>, <code class="text-zinc-200">Owned</code>, or <code class="text-zinc-200">Downloading</code> — and the metadata row carries the <em>extent</em> chip (<code class="text-zinc-200">33 vols</code>). The same pair appears on library cards (series position <code class="text-zinc-200">Vol 12</code>) and in the Discover modal, so ownership is stated once per card instead of five times in five phrasings, and the extent is never printed twice.</div>
             <div>• <strong>One Download Action Per Card:</strong> the Discover modal is a compact decision card — small cover beside the title, synopsis and source picker on one scroll, and exactly one primary action in the footer (<code class="text-zinc-200">Download All</code>, <code class="text-zinc-200">Download Remaining (N vols)</code>, or a disabled <code class="text-zinc-200">All Volumes in Library</code>). The source rows are a picker, not a second set of buttons: the highlighted row is the source the footer download uses, and the external-link icon on each row only opens that source for inspection. Neither per-source <code class="text-zinc-200">Ingest</code> buttons nor per-source browse buttons remain.</div>
+            <div>• <strong>Novel downloads:</strong> Web progress shows plain text and keeps punctuation in filenames. For Elsci.one series, the counter tracks the planned missing volumes. Alternate files for the same volume count once, and volumes already in Calibre are skipped.</div>
             <div>• <strong>1-Click Direct Ingestion, Persistent Downloads &amp; Live Progress:</strong> Tap <code class="text-zinc-200">Download</code> on any card or the footer button inside the preview modal (<code class="text-zinc-200">#discoverModal</code>) to automatically enqueue background downloading directly into Calibre via <code class="text-zinc-200">POST /api/discover/ingest</code>, tracked in real-time via <code class="text-zinc-200">GET /api/discover/progress/:jobId</code> with persistent state surviving page refreshes and tab closures (<code class="text-zinc-200">localStorage</code>), duplicate submission blocking, and resilient reconnection polling. A queued download reports <code class="text-zinc-200">queued</code> for as long as it is genuinely waiting, queued volumes are persisted to the durable <code class="text-zinc-200">jobs</code> table so a restart cannot drop them, and each run is cancellable by its own <code class="text-zinc-200">runId</code>.</div>
             <div>• <strong>Curated New Releases with a Scheduled Refresh:</strong> The <code class="text-zinc-200">New Releases</code> tab stays curated (every card names a real downloadable source) and the list itself is refreshed on a schedule: <code class="text-zinc-200">bin/lighthouse refresh-discover-seeds</code> rewrites <code class="text-zinc-200">data/discover-new-releases.json</code> from live releases that pass the real-source gate, driven by the <code class="text-zinc-200">reading-discover-seeds</code> LaunchAgent (default 06:30, configurable in <code class="text-zinc-200">data/discover-seeds-config.json</code>; setting <code class="text-zinc-200">"enabled": false</code> there skips generating the agent entirely). The shelf header discloses when a curated or cached list is being shown and why, and tab badges report measured counts.</div>
             <div>• <strong>Accurate Volume Identity:</strong> Volume numbers are modelled per namespace (<code class="text-zinc-200">main</code>, <code class="text-zinc-200">part:N</code>, <code class="text-zinc-200">year:N</code>, and separate art-book / fanbook / omnibus namespaces) so a Year 2 volume never counts as a base-series volume, an art book never inherits its parent's volumes, and a volume the library already holds is never downloaded twice. A title with no published date shows <code class="text-zinc-200">Recent</code> and sorts last instead of being stamped with a fabricated date.</div>
@@ -5683,6 +5684,13 @@
 
     const DISCOVER_ACTIVE_DOWNLOADS_KEY = 'discover_active_downloads';
 
+    function novelStatusText(raw) {
+      // Decode only at display time so a restored job never unescapes its filename twice.
+      return String(raw ?? '')
+        .replace(/(^|\s)([_*`])((?:\\.|[^\\\r\n])+?)\2(?=\s|$)/g, '$1$3')
+        .replace(/\\([_*`[\]\\])/g, '$1');
+    }
+
     function getStoredActiveDiscoverDownloads() {
       try {
         const raw = localStorage.getItem(DISCOVER_ACTIVE_DOWNLOADS_KEY);
@@ -7315,7 +7323,7 @@
               ${isIngesting ? `
                 <div class="w-full space-y-1.5" id="cardProgressContainer-${escapeHtml(item.id)}">
                   <div class="flex items-center justify-between text-[10px]">
-                    <span class="truncate font-medium text-amber-300" id="cardProgressText-${escapeHtml(item.id)}">${escapeHtml(downloadState?.statusText || 'Downloading...')}</span>
+                    <span class="truncate font-medium text-amber-300" id="cardProgressText-${escapeHtml(item.id)}">${escapeHtml(novelStatusText(downloadState?.statusText || 'Downloading...'))}</span>
                     <span class="font-mono text-zinc-400 shrink-0 ml-1" id="cardProgressPct-${escapeHtml(item.id)}">${downloadState?.progress || 0}%</span>
                   </div>
                   <div class="h-1.5 w-full bg-zinc-800 rounded-full overflow-hidden">
@@ -7666,7 +7674,7 @@
           const pStatus = document.getElementById('discoverModalProgressStatus');
           const pPct = document.getElementById('discoverModalProgressPct');
           const pBar = document.getElementById('discoverModalProgressBar');
-          if (pStatus) pStatus.textContent = downloadState.statusText || 'Downloading...';
+          if (pStatus) pStatus.textContent = novelStatusText(downloadState.statusText || 'Downloading...');
           if (pPct) pPct.textContent = `${downloadState.progress || 0}%`;
           if (pBar) pBar.style.width = `${downloadState.progress || 0}%`;
         } else {
@@ -8063,7 +8071,8 @@
           const cText = document.getElementById(`cardProgressText-${novelId}`);
           const cPct = document.getElementById(`cardProgressPct-${novelId}`);
           const cBar = document.getElementById(`cardProgressBar-${novelId}`);
-          if (cText) cText.textContent = statusText;
+          const displayedStatus = novelStatusText(statusText);
+          if (cText) cText.textContent = displayedStatus;
           if (cPct) cPct.textContent = `${progress}%`;
           if (cBar) cBar.style.width = `${progress}%`;
 
@@ -8072,7 +8081,7 @@
             const mStatus = document.getElementById('discoverModalProgressStatus');
             const mPct = document.getElementById('discoverModalProgressPct');
             const mBar = document.getElementById('discoverModalProgressBar');
-            if (mStatus) mStatus.textContent = statusText;
+            if (mStatus) mStatus.textContent = displayedStatus;
             if (mPct) mPct.textContent = `${progress}%`;
             if (mBar) mBar.style.width = `${progress}%`;
           }
@@ -8094,7 +8103,7 @@
             } else if (imported > 0) {
               showToast(`Downloaded ${imported} new volume${imported === 1 ? '' : 's'} into library`);
             } else {
-              showToast(data.summary || `Finished checking "${volumeTitle || title}"`);
+              showToast(novelStatusText(data.summary) || `Finished checking "${volumeTitle || title}"`);
             }
 
             const mProgressCont = document.getElementById('discoverModalProgressContainer');
@@ -8166,7 +8175,7 @@
             ingestingDiscoverIds.delete(novelId);
             activeDiscoverDownloads.delete(novelId);
 
-            const rawErr = data.error || state.error || 'Download failed';
+            const rawErr = novelStatusText(data.error || state.error || 'Download failed');
             const cleanErr = formatCleanErrorMessage(rawErr);
             // G5: a refusal mid-run (4xx/429) is retryable; a real download failure is not.
             const offeredRetry = activeDiscoverItem?.id === novelId && showDiscoverRetryAffordance(rawErr);
@@ -9523,7 +9532,7 @@
             updateChipsUI();
           }
           if (ev.status && activeTextEl) {
-            activeTextEl.textContent = ev.status.replace(/\\([_*`[\]\\])/g, '$1').replace(/[*_`]/g, '');
+            activeTextEl.textContent = novelStatusText(ev.status);
           }
         } else if (ev.phase === 'volume') {
           const idx = ev.index || 1;
@@ -9566,7 +9575,7 @@
           }
 
           if (ev.status && activeTextEl) {
-            activeTextEl.textContent = ev.status.replace(/\\([_*`[\]\\])/g, '$1').replace(/[*_`]/g, '');
+            activeTextEl.textContent = novelStatusText(ev.status);
           }
           updateChipsUI();
         } else if (ev.phase === 'complete') {
@@ -9952,7 +9961,7 @@
               'Wait for Lnori storage to recover, or upload your EPUB files directly using Web Uploader.';
             technicalInfo = 'HTTP 530 (Storage Unavailable)';
           } else {
-            explanation = formatCleanErrorMessage(err.message || 'Operation failed');
+            explanation = formatCleanErrorMessage(novelStatusText(err.message) || 'Operation failed');
             suggestion =
               errorDetails.suggestion ||
               'Verify the source link is accessible, or upload your EPUB files directly using Web Uploader.';

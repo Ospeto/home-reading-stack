@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from curl_cffi import requests
 
 MAX_EPUB_BYTES = 500 * 1024 * 1024  # 500 MB
-MAX_VOLUMES_PER_REQUEST = 50
+MAX_MANIFEST_ENTRIES = 500
 SUBPROCESS_TIMEOUT = 30
 DOWNLOAD_TIMEOUT = 300  # 5 minutes for streaming large EPUBs
 
@@ -530,6 +530,9 @@ def cmd_manifest(url: str):
         if not resolved_norm_path.startswith(norm_target):
             continue
 
+        if len(numbered_items) + len(unnumbered_items) >= MAX_MANIFEST_ENTRIES:
+            raise RuntimeError(f"Elscione manifest exceeds the limit of {MAX_MANIFEST_ENTRIES} EPUB entries")
+
         filename = posixpath.basename(resolved_norm_path)
         vol_info = parse_volume_info(filename)
         vol_num = vol_info["volume"]
@@ -601,12 +604,6 @@ def cmd_manifest(url: str):
             "size": item["size"],
         })
         next_index += 1
-
-    if len(volumes) > MAX_VOLUMES_PER_REQUEST:
-        sys.stderr.write(
-            f"[ElscioneHelper] Truncating {len(volumes)} volumes to MAX_VOLUMES_PER_REQUEST ({MAX_VOLUMES_PER_REQUEST})\n"
-        )
-        volumes = volumes[:MAX_VOLUMES_PER_REQUEST]
 
     manifest = {
         "success": True,

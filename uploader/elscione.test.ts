@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach } from "bun:test";
+import { ingestLnoriSeries } from "./lnori";
+import { Database } from "bun:sqlite";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -761,7 +763,7 @@ describe("Elscione Light Novel Ingestion Module", () => {
       expect(manifest.volumes[4].volumeNumber).toBe(4);
     });
 
-    it("extractElscioneManifest truncates volumes to MAX_VOLUMES_PER_REQUEST = 50", async () => {
+    it("extractElscioneManifest preserves all 60 listings for Discover", async () => {
       const mockItems: any[] = [];
       for (let i = 1; i <= 60; i++) {
         mockItems.push({
@@ -782,8 +784,8 @@ describe("Elscione Light Novel Ingestion Module", () => {
         { fetch: mockFetch as any },
       );
 
-      expect(manifest.volumes.length).toBe(50);
-      expect(manifest.volumes[49].volumeNumber).toBe(50);
+      expect(manifest.volumes.length).toBe(60);
+      expect(manifest.volumes[59].volumeNumber).toBe(60);
     });
 
     it("extractElscioneManifest throws if no EPUB files found in folder", async () => {
@@ -1009,6 +1011,213 @@ describe("Elscione Light Novel Ingestion Module", () => {
   });
 
   describe("End-to-End Ingestion Flow", () => {
+    const folder = "https://server.elscione.com/Officially%20Translated%20Light%20Novels/DanMachi/";
+    function selection(files: string[]) {
+      const calls: string[] = [];
+      const events: ElscioneProgressEvent[] = [];
+      const epub = createSyntheticEpub();
+      const deps = {
+        fetch: async (url: string, init?: RequestInit) => {
+          if (init?.method === "POST") return Response.json({ items: files.map(href => ({ href })) });
+          calls.push(decodeURIComponent(new URL(url).pathname.split("/").pop()!));
+          return new Response(epub, { headers: { "Content-Type": "application/epub+zip" } });
+        },
+        spawnSync: (_bin: string, args: string[]) => ({ status: 0, stdout: args[0] === "add" ? "Added book ids: 42" : "" }),
+        sleep: async () => {},
+        fetchOnlineSynopsis: async () => null,
+      };
+      return { calls, events, run: (options: import("./elscione").ElscioneDependencies, url = folder) =>
+        ingestElscioneSeries(url, e => { events.push(e); }, { ...deps, ...options }) };
+    }
+
+    it("plans 44 entries as 20 volumes, then 19 or 12 missing on queued replay", async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "novel-selection-"));
+      const calibreDbPath = path.join(dir, "metadata.db");
+      const db = new Database(calibreDbPath);
+      try {
+        db.run(`
+          CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, series_index REAL);
+          CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT);
+          CREATE TABLE books_series_link (book INTEGER, series INTEGER);
+          INSERT INTO series VALUES (1,'DanMachi'),(2,'Is It Wrong to Try to Pick Up Girls in a Dungeon?'),(3,'DanMachi Sword Oratoria');
+          INSERT INTO books VALUES (407,'Is It Wrong to Try to Pick Up Girls in a Dungeon?, Vol. 18',18),(500,'Sword Oratoria Volume 12',12);
+          INSERT INTO books_series_link VALUES (407,2),(500,3);
+        `);
+        const numbers = Array.from({length: 20}, (_, i) => i + 1);
+        const files = numbers.flatMap(n => (n <= 5 ? ["a","b","c"] : n === 20 ? ["a"] : ["a","b"]).map(tag => "DanMachi - Volume " + n + " [" + tag + "].epub"));
+        expect(files.length).toBe(44);
+        for (const owned of [0, 7, 20]) {
+          for (let n = 1; n <= owned; n++) {
+            if (n === 18 || (owned === 20 && n <= 7)) continue;
+            db.run("INSERT INTO books VALUES (?, ?, ?)", [n, "DanMachi Volume " + n, n]);
+            db.run("INSERT INTO books_series_link VALUES (?,1)", [n]);
+          }
+          const batch = selection(files.slice().reverse());
+          const result = await batch.run({ calibreDbPath, force: owned === 7 });
+          const missing = numbers.filter(n => n > owned && n !== 18);
+          expect(batch.calls).toEqual(missing.map(n => "DanMachi - Volume " + n + " [a].epub"));
+          expect(result.volumes).toEqual(numbers);
+          expect(result.duplicateCount).toBe(20 - missing.length);
+          expect(result.success).toBe(true);
+          expect(batch.events.filter(e => e.data?.action === "downloading").map(e => [e.index,e.total])).toEqual(missing.map((_,i) => [i+1,missing.length]));
+        }
+      } finally {
+        db.close();
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("keeps parts and decimals distinct, ignores synthetic extras and rechecks holdings", async () => {
+      const batch = selection(["Part 1 Volume 1.epub", "Part 2 Volume 1.epub", "Volume 4.5.epub", "Volume 4.5 (copy).epub", "Volume 5.epub", "Bonus.epub"]);
+      const result = await batch.run({ isVolumeInLibrary: (_, n) => n === 5 && batch.calls.length > 0 });
+      expect(batch.calls.sort()).toEqual(["Part 1 Volume 1.epub", "Part 2 Volume 1.epub", "Volume 4.5 (copy).epub"].sort());
+      expect(result.duplicateCount).toBe(1);
+    });
+
+    it("blocks a folder with an unavailable catalog and preserves explicit single-file force", async () => {
+      const batch = selection(["Volume 1.epub"]);
+      await expect(batch.run({ calibreDbPath: path.join(os.tmpdir(), crypto.randomUUID()), force: true })).rejects.toThrow(/Calibre/);
+      expect(batch.calls).toEqual([]);
+      await batch.run({ force: true, isVolumeInLibrary: () => true }, folder + "Standalone.epub");
+      expect(batch.calls).toEqual(["Standalone.epub"]);
+    });
+
+    it("selects only missing unique ReZero EPUBs on both sources even if the add fails", async () => {
+      const labels = ["Volume 1", "Volume 2", "Volume 2", "Volume 2.5", "Bonus"];
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "novel-rezero-"));
+      const calibreDbPath = path.join(dir, "metadata.db");
+      const db = new Database(calibreDbPath);
+      db.run(`CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, series_index REAL);
+        CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT);
+        CREATE TABLE books_series_link (book INTEGER, series INTEGER);
+        INSERT INTO books VALUES (1,'Re:Zero Starting Life in Another World, Vol. 1',1);
+        INSERT INTO series VALUES (1,'Re:Zero Starting Life in Another World');
+        INSERT INTO books_series_link VALUES (1,1);`);
+      db.close();
+      try {
+        for (const provider of ["lnori", "elscione"]) {
+          const calls: string[] = [];
+          const events: ElscioneProgressEvent[] = [];
+          const epub = createSyntheticEpub();
+          const ingest = provider === "lnori" ? ingestLnoriSeries : ingestElscioneSeries;
+          const url = provider === "lnori" ? "https://lnori.com/series/112/rezero" : folder.replace("DanMachi", "ReZero");
+          const result = await ingest(url, e => { events.push(e); }, {
+            calibreDbPath,
+            fetchOnlineSynopsis: async () => null,
+            fetch: async (url: string, init?: RequestInit) => {
+              if (init?.method === "POST") return Response.json({ items: labels.map((label,i) => ({href: label + " [" + String.fromCharCode(97+i) + "].epub"})) });
+              if (url.includes("/series/")) return new Response("<title>ReZero</title>" + labels.map((_,i) => '<a href="/book/' + (101+i) + '/sample">Book</a>').join(""));
+              if (url.includes("/book/")) {
+                const id = Number(url.split("/")[4]);
+                return new Response('<script id="app-data" type="application/ld+json">' + JSON.stringify({ name: labels[id-101], additionalProperty: [
+                  { name: "book_id", value: String(id) }, { name: "epub_filename", value: String.fromCharCode(id-4) + ".epub" },
+                ] }) + '</script>');
+              }
+              if (!url.includes(".epub")) return new Response("", { status: 404 });
+              calls.push(url);
+              return new Response(epub, { headers: { "Content-Type": "application/epub+zip" } });
+            },
+            spawnSync: (_bin: string, args: string[]) => args[0] === "add" && calls.length === 1
+              ? { status: 1, stderr: "fixture failed add" } : { status: 0, stdout: "Added book ids: 42" },
+            sleep: async () => {},
+          });
+          expect(calls.length).toBe(2);
+          expect(result.volumes).toEqual([1, 2, 2.5]);
+          expect(result.duplicateCount).toBe(1);
+          expect(result.skippedErrors).toBe(1);
+          expect(result.importedCount).toBe(1);
+          expect(events.filter(e => e.data?.action === "downloading").map(e => [e.data.volumeIndex,e.index,e.total])).toEqual([[2,1,2],[2.5,2,2]]);
+        }
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("excludes unrelated Lnori series, preserves parts from filenames and rechecks after planning", async () => {
+      const calls: string[] = [];
+      const names = ["Part 1 Volume 1", "Part 2 Volume 1", "Volume 2", "Volume 3"];
+      const result = await ingestLnoriSeries("https://lnori.com/series/123/bookworm", undefined, {
+        isVolumeInLibrary: (_, n) => n === 3 && calls.length > 0,
+        fetch: async url => {
+          if (url.includes("/series/")) return new Response("<title>Ascendance of a Bookworm</title>" + names.map((_,i) => '<a href="/book/' + (101+i) + '/sample">Book</a>').join(""));
+          if (url.includes("/book/")) {
+            const id = Number(url.split("/")[4]);
+            return new Response('<script id="app-data" type="application/ld+json">' + JSON.stringify({ name: "Chapter", additionalProperty: [
+              { name: "book_id", value: String(id) }, { name: "epub_filename", value: names[id-101] + ".epub" },
+              { name: "series_title", value: id === 103 ? "Unrelated series" : "Ascendance of a Bookworm" },
+            ] }) + '</script>');
+          }
+          if (!url.includes(".epub")) return new Response("", { status: 404 });
+          calls.push(decodeURIComponent(url).split("/").pop()!);
+          return new Response(createSyntheticEpub());
+        },
+        spawnSync: () => ({ status: 0, stdout: "Added book ids: 42" }),
+        fetchOnlineSynopsis: async () => null,
+      });
+      expect(calls).toEqual(["Part 1 Volume 1.epub", "Part 2 Volume 1.epub"]);
+      expect(result.volumes).toEqual([1, 3, 4]);
+      expect(result.duplicateCount).toBe(1);
+    });
+
+    it("treats main and Year 1 as the same base key, keeping Year 2 separate", async () => {
+      const batch = selection(["Volume 1.epub", "Year 1 Volume 1.epub", "Year 2 Volume 1.epub"]);
+      const result = await batch.run({ isVolumeInLibrary: () => false }, folder.replace("DanMachi", "Classroom%20of%20the%20Elite"));
+      expect(batch.calls).toEqual(["Volume 1.epub", "Year 2 Volume 1.epub"]);
+      expect(result.importedCount).toBe(2);
+    });
+
+    for (const source of ["lnori", "elscione"]) {
+      for (const [raw, distinct, owned] of [[60, 30, 0], [51, 51, 50], [51, 51, 0]]) {
+        it(source + " transfer cap: " + raw + " rows, " + distinct + " distinct, " + owned + " owned", async () => {
+          const numbers = Array.from({ length: raw }, (_, i) => i % distinct + 1);
+          const epub = createSyntheticEpub();
+          const transfers: number[] = [];
+          const ingest = source === "lnori" ? ingestLnoriSeries : ingestElscioneSeries;
+          const url = source === "lnori" ? "https://lnori.com/series/123/sample" : folder;
+          const pending = ingest(url, undefined, {
+            isVolumeInLibrary: (_, n) => n <= owned,
+            fetchOnlineSynopsis: async () => null,
+            spawnSync: (_cmd: string, args: string[]) => ({ status: 0, stdout: args[0] === "add" ? "Added book ids: 42" : "" }),
+            fetch: async (url, init) => {
+              if (init?.method === "POST") return Response.json({ items: numbers.map((n,i) => ({ href: "Volume " + n + " edition-" + i + ".epub" })) });
+              if (url.includes("/series/")) return new Response("<title>Sample</title>" + numbers.map((n,i) => '<a href="/book/' + (101+i) + '/vol-' + n + '">Book</a>').join(""));
+              if (url.includes("/book/")) {
+                const id = Number(url.split("/")[4]);
+                const name = "Volume " + numbers[id-101];
+                return new Response('<script id="app-data" type="application/ld+json">' + JSON.stringify({ name, additionalProperty: [
+                  { name: "book_id", value: String(id) }, { name: "epub_filename", value: name + " edition-" + id + ".epub" },
+                ] }) + '</script>');
+              }
+              if (!url.includes(".epub")) return new Response("", { status: 404 });
+              transfers.push(Number(decodeURIComponent(url).match(/Volume (\d+)/)?.[1]));
+              return new Response(epub);
+            },
+          });
+          if (distinct - owned > 50) {
+            await expect(pending).rejects.toThrow(/51 missing.*50/);
+            expect(transfers).toEqual([]);
+          } else {
+            const result = await pending;
+            const inventory = numbers.slice(0, distinct);
+            expect(transfers).toEqual(inventory.slice(owned));
+            expect(result.totalCount).toBe(distinct - owned);
+            expect(result.volumes).toEqual(inventory);
+            expect(result.duplicateCount).toBe(owned);
+          }
+        });
+      }
+    }
+
+    it("rejects a truncated legacy helper manifest and oversized raw Elsci.one listings", async () => {
+      await expect(runElscioneHelperManifest(folder, {
+        pythonPath: "python3",
+        spawnSync: () => ({ status: 0, stderr: "[ElscioneHelper] Truncating 60 volumes to MAX_VOLUMES_PER_REQUEST (50)", stdout: JSON.stringify({ success: true, volumes: [] }) }),
+      })).rejects.toThrow(/truncated/i);
+      await expect(extractElscioneManifest(folder, {
+        fetch: async () => Response.json({ items: Array.from({ length: 501 }, (_, n) => ({ href: "Volume " + n + ".epub" })) }),
+      })).rejects.toThrow(/500 listings/);
+    });
+
     it("ingestElscioneSeries orchestrates manifest, download, Calibre add, and metadata", async () => {
       const mockItems = [
         {
@@ -1079,7 +1288,7 @@ describe("Elscione Light Novel Ingestion Module", () => {
       expect(result.success).toBe(true);
       expect(result.seriesTitle).toBe("DanMachi");
       expect(result.author).toBe("Fujino Omori");
-      expect(result.totalCount).toBe(2);
+      expect(result.totalCount).toBe(1);
       expect(result.importedCount).toBe(1);
       expect(result.skippedCount).toBe(1);
       expect(result.calibreBookIds).toEqual([42]);
@@ -1095,7 +1304,7 @@ describe("Elscione Light Novel Ingestion Module", () => {
 
       // Verify progress events
       expect(progressEvents.some((e) => e.phase === "manifest")).toBe(true);
-      expect(progressEvents.some((e) => e.phase === "volume" && e.data?.action === "skipped")).toBe(true);
+      expect(progressEvents.some((e) => e.phase === "manifest" && e.data?.preserved === 1)).toBe(true);
       expect(progressEvents.some((e) => e.phase === "volume" && e.data?.action === "imported")).toBe(true);
       expect(progressEvents.some((e) => e.phase === "complete")).toBe(true);
     });
@@ -1195,6 +1404,7 @@ describe("Elscione Light Novel Ingestion Module", () => {
         {
           fetch: mockFetch as any,
           spawnSync: mockSpawnSync as any,
+          isVolumeInLibrary: () => false,
           fetchOnlineSynopsis: mockFetchOnlineSynopsis as any,
         },
       );

@@ -1175,16 +1175,16 @@ describe("Lnori Light Novel Ingestion Module", () => {
       expect(() => throwOnSubprocessTimeout({}, "test-command")).not.toThrow();
     });
 
-    it("rejects manifests over the per-request volume limit", async () => {
+    it("rejects manifests over the raw listing limit", async () => {
       const links = Array.from(
-        { length: 51 },
+        { length: 501 },
         (_, index) => `<a href="/book/${index + 1}/volume-${index + 1}">Volume ${index + 1}</a>`,
       ).join("\n");
       await expect(
         ingestLnoriSeries("https://lnori.com/series/8046/test-series", undefined, {
           fetch: async () => new Response(`<title>Test Series</title>${links}`),
         }),
-      ).rejects.toThrow("maximum allowed is 50 per request");
+      ).rejects.toThrow(/500 listings/);
     });
 
     it("cleans the ingestion work directory when a volume download fails", async () => {
@@ -1200,6 +1200,7 @@ describe("Lnori Light Novel Ingestion Module", () => {
         ],
       })}</script>`;
       const result = await ingestLnoriSeries("https://lnori.com/series/8046/test-series", undefined, {
+        isVolumeInLibrary: () => false,
         fetch: async (url: string) => {
           requestCount++;
           if (requestCount === 1) {
@@ -1303,6 +1304,24 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
   });
 
   describe("Pre-Download Duplicate Detection", () => {
+    it("matches an unlinked long title through an exact series alias and keeps spin-offs separate", () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), "novel-alias-"));
+      const calibreDbPath = path.join(dir, "metadata.db");
+      try {
+        const db = new Database(calibreDbPath);
+        db.run(`CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, series_index REAL);
+          CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT);
+          CREATE TABLE books_series_link (book INTEGER, series INTEGER);
+          INSERT INTO books VALUES (407, 'Is It Wrong to Try to Pick Up Girls in a Dungeon?, Vol. 18', 18),
+            (408, 'DanMachi Sword Oratoria: Volume 19', 19);`);
+        db.close();
+        expect(isVolumeAlreadyInCalibre("DanMachi", 18, "DanMachi: Volume 18", { calibreDbPath })).toBe(true);
+        expect(isVolumeAlreadyInCalibre("DanMachi", 19, "DanMachi: Volume 19", { calibreDbPath })).toBe(false);
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it("isVolumeAlreadyInCalibre returns true when matching series and volume index in SQLite", async () => {
       const workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "calibre-test-"));
       const dbPath = path.join(workDir, "metadata.db");
@@ -1778,7 +1797,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         },
       );
 
-      expect(result.totalCount).toBe(2);
+      expect(result.totalCount).toBe(1);
       expect(result.skippedCount).toBe(1);
       expect(result.duplicateCount).toBe(1);
       expect(result.importedCount).toBe(1);
@@ -1965,6 +1984,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         "https://lnori.com/series/600/no-desc",
         undefined,
         {
+          isVolumeInLibrary: () => false,
           fetch: async (url: string) => {
             if (url.includes("/series/600")) return new Response(manifestHtml);
             if (url.includes("/book/601")) return new Response(volHtml);
@@ -2108,7 +2128,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
       expect(result.success).toBe(true);
       expect(result.importedCount).toBe(1);
       expect(result.skippedCount).toBe(1);
-      expect(result.totalCount).toBe(2);
+      expect(result.totalCount).toBe(1);
 
       // Verify progress events were emitted
       expect(events.length).toBeGreaterThan(0);
@@ -2118,26 +2138,23 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
       expect(manifestEvents.length).toBeGreaterThanOrEqual(2);
       expect(manifestEvents[0].data?.action).toBe("fetching_manifest");
       expect(manifestEvents[1].data?.action).toBe("manifest_ready");
-      expect(manifestEvents[1].total).toBe(2);
+      expect(manifestEvents[1].total).toBe(1);
       expect(manifestEvents[1].volumeTitle).toBe("Progress Test Series");
 
       // Check volume phases
       const volumeEvents = events.filter((e) => e.phase === "volume");
       expect(volumeEvents.length).toBeGreaterThan(0);
 
-      // Check skipped volume 1
-      const skippedEvent = volumeEvents.find((e) => e.index === 1 && e.data?.action === "skipped");
-      expect(skippedEvent).toBeDefined();
-      expect(skippedEvent?.data?.reason).toBe("already_exists");
+      expect(manifestEvents[1].data?.preserved).toBe(1);
 
       // Check imported volume 2
-      const downloadingEvent = volumeEvents.find((e) => e.index === 2 && e.data?.action === "downloading");
+      const downloadingEvent = volumeEvents.find((e) => e.index === 1 && e.data?.volumeIndex === 2 && e.data?.action === "downloading");
       expect(downloadingEvent).toBeDefined();
 
-      const addingEvent = volumeEvents.find((e) => e.index === 2 && e.data?.action === "adding_calibre");
+      const addingEvent = volumeEvents.find((e) => e.index === 1 && e.data?.volumeIndex === 2 && e.data?.action === "adding_calibre");
       expect(addingEvent).toBeDefined();
 
-      const importedEvent = volumeEvents.find((e) => e.index === 2 && e.data?.action === "imported");
+      const importedEvent = volumeEvents.find((e) => e.index === 1 && e.data?.volumeIndex === 2 && e.data?.action === "imported");
       expect(importedEvent).toBeDefined();
       expect(importedEvent?.data?.calibreId).toBe(702);
 
@@ -2146,7 +2163,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
       expect(completeEvents.length).toBe(1);
       expect(completeEvents[0].data.importedCount).toBe(1);
       expect(completeEvents[0].data.skippedCount).toBe(1);
-      expect(completeEvents[0].data.totalCount).toBe(2);
+      expect(completeEvents[0].data.totalCount).toBe(1);
     });
 
     it("formats progress events cleanly for string consumers via formatLnoriProgress", async () => {
@@ -2288,7 +2305,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
         },
       );
 
-      expect(result.totalCount).toBe(1);
+      expect(result.totalCount).toBe(0);
       expect(result.skippedCount).toBe(1);
       expect(result.importedCount).toBe(0);
       expect(result.success).toBe(true);
@@ -2651,6 +2668,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
           progressEvents.push(ev);
         },
         {
+          isVolumeInLibrary: () => false,
           fetch: async (url: string) => {
             if (url.includes("/series/8782")) return new Response(manifestHtml);
             if (url.includes("/book/8782")) return new Response(volHtml(8782, "Volume 1", "vol1.epub"));
@@ -2745,6 +2763,7 @@ with zipfile.ZipFile(sys.argv[1], "w") as z:
           progressEvents.push(ev);
         },
         {
+          isVolumeInLibrary: () => false,
           fetch: async (url: string) => {
             if (url.includes("/series/9000")) return new Response(manifestHtml);
             if (url.includes("/book/901")) return new Response(vol1Html);

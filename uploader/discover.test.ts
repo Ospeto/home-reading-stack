@@ -1692,7 +1692,7 @@ describe("Light Novel Discovery Engine (uploader/discover.ts)", () => {
       expect(html).toContain('class="w-full h-full object-cover object-top rounded-xl bg-zinc-950 group-hover:scale-[1.03] transition-transform duration-300"');
 
       // Modal cover onerror and top-aligned uncropped styling
-      expect(html).toContain('id="discoverModalCover" src="" alt="Cover" class="w-full h-full object-cover object-top rounded-xl bg-zinc-950" onerror="this.onerror=null; this.src=generateFallbackCoverSvg(this.alt);"');
+      expect(html).toContain('id="discoverModalCover" alt="Cover" class="w-full h-full object-cover object-top rounded-xl bg-zinc-950" onerror="this.onerror=null; this.src=generateFallbackCoverSvg(this.alt);"');
 
       // SVG placeholder styling
       expect(html).toContain("viewBox=\"0 0 200 300\"");
@@ -4558,13 +4558,13 @@ describe("Light Novel Discovery Engine (uploader/discover.ts)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.totalCount).toBe(3);
+      expect(result.totalCount).toBe(1);
+      expect(result.volumes).toEqual([1, 2, 3]);
       expect(result.duplicateCount).toBe(2);
       expect(result.importedCount).toBe(1);
       expect(addedIds.length).toBe(1); // Only 1 volume added to Calibre! Zero duplicate files created
 
-      const skippedEvents = progressEvents.filter((e) => e.phase === "volume" && e.data?.action === "skipped");
-      expect(skippedEvents.length).toBe(2);
+      expect(progressEvents.find(e => e.phase === "manifest" && e.total === 1)?.data.preserved).toBe(2);
 
       const downloadedEvents = progressEvents.filter((e) => e.phase === "volume" && e.data?.action === "downloading");
       expect(downloadedEvents.length).toBe(1);

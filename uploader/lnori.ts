@@ -1,3 +1,4 @@
+import { aliasLookupMap, normalizeTitleForMatch, DISTINCT_SPINOFF_MARKERS } from "./novel-aliases";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -16,10 +17,11 @@ import {
 } from "./scraper";
 
 import {
+  projectTitleVolumeNumber,
+  volumeDisplayLabel,
   calibreSeriesIndexForKey,
   parseVolumeNamespace,
   resolveCalibreVolumeKeys,
-  resolveCanonicalVolumeKey,
   volumeKeysMatch,
   type VolumeKey,
 } from "./volume-model";
@@ -32,6 +34,13 @@ export const MAX_EPUB_BYTES = 256 * 1024 * 1024;
 export const MAX_COVER_BYTES = 16 * 1024 * 1024;
 export const MAX_HTML_BYTES = 8 * 1024 * 1024;
 export const MAX_VOLUMES_PER_REQUEST = 50;
+const MAX_MANIFEST_LISTINGS = 500;
+
+export function checkManifestSize(count: number): void {
+  if (count > MAX_MANIFEST_LISTINGS) {
+    throw new Error(`Novel manifest exceeds ${MAX_MANIFEST_LISTINGS} listings`);
+  }
+}
 const SUBPROCESS_TIMEOUT_MS = 60_000;
 const SUBPROCESS_MAX_BUFFER = 16 * 1024 * 1024;
 
@@ -524,6 +533,79 @@ export function resolveIngestVolumeAssignment(
   };
 }
 
+function ownershipCheck(seriesTitle: string, single: boolean, deps?: LnoriDependencies) {
+  const series = normalizeTitleForMatch(seriesTitle);
+  const names = new Set([series, ...(aliasLookupMap.get(series) ?? [])]);
+  if (single && deps?.force) return () => false;
+  if (deps?.isVolumeInLibrary) {
+    return ({ key, title }: IngestVolumeAssignment) =>
+      deps.isVolumeInLibrary!(seriesTitle, key.volume, title);
+  }
+  const owned: VolumeKey[] = [];
+  const unlinkedTitles = new Set<string>();
+  let db: Database | undefined;
+  try {
+    db = new Database(deps?.calibreDbPath || getCalibreDbPath(), { readonly: true });
+    const rows = db.query(`
+      SELECT b.title, b.series_index AS seriesIndex, s.name AS series FROM books b
+      LEFT JOIN books_series_link l ON b.id = l.book LEFT JOIN series s ON l.series = s.id
+    `).all() as { title: string; seriesIndex: number; series: string | null }[];
+    for (const row of rows) {
+      if (!row.series) unlinkedTitles.add(row.title.trim().toLowerCase());
+      const base = row.title.replace(/[,：:\-–—\s]+(?:vol(?:ume)?|v|book|bk|part|pt|#)\.?\s*\d.*$/i, "");
+      if (!names.has(normalizeTitleForMatch(row.series || base))) continue;
+      const prefix = normalizeTitleForMatch(base);
+      if (!names.has(prefix) && DISTINCT_SPINOFF_MARKERS.some(re => re.test(prefix) && !re.test(series))) continue;
+      owned.push(...resolveCalibreVolumeKeys(row));
+    }
+  } catch {
+    throw new Error("Calibre library unavailable. Cannot verify existing volumes.");
+  } finally {
+    db?.close();
+  }
+  return ({ key, title }: IngestVolumeAssignment) =>
+    unlinkedTitles.has(title.trim().toLowerCase()) || owned.some(k => volumeKeysMatch(k, key));
+}
+
+export function planNovelDownloads<T>(seriesTitle: string, single: boolean, entries: {
+  item: T; number?: number; label: string; fallbackTitle?: string; partNumber?: number; sourceSeries?: string;
+}[], deps?: LnoriDependencies) {
+  const series = normalizeTitleForMatch(seriesTitle);
+  const names = new Set([series, ...(aliasLookupMap.get(series) ?? [])]);
+  const hasNumbers = entries.some(e => e.number !== undefined);
+  const volumes = new Set<number>();
+  const unique: { item: T; assignment: IngestVolumeAssignment }[] = [];
+  for (const [i, entry] of entries.entries()) {
+    if (!single && entry.sourceSeries && !names.has(normalizeTitleForMatch(entry.sourceSeries))) continue;
+    if (!single && hasNumbers && entry.number === undefined) continue;
+    const prefix = normalizeTitleForMatch(entry.label.split(/\b(?:vol(?:ume)?|book|v)\.?\s*\d/i)[0]);
+    if (!single && !names.has(prefix) && (aliasLookupMap.has(prefix) ||
+        DISTINCT_SPINOFF_MARKERS.some(re => re.test(prefix) && !re.test(series)))) continue;
+    const volumeNumber = entry.number ?? i + 1;
+    const local = parseVolumeNamespace(entry.label, seriesTitle);
+    const namespace = local === "main" ? parseVolumeNamespace(seriesTitle) : local;
+    const assignment = resolveIngestVolumeAssignment(seriesTitle, {
+      volumeNumber, namespace: entry.partNumber ? "part:" + entry.partNumber : namespace,
+    });
+    assignment.title = entry.number === undefined && entry.fallbackTitle ? entry.fallbackTitle
+      : seriesTitle + ": " + volumeDisplayLabel(assignment.key.namespace, volumeNumber);
+    if (unique.some(v => volumeKeysMatch(v.assignment.key, assignment.key))) continue;
+    if (entry.number !== undefined) volumes.add(projectTitleVolumeNumber(assignment.title, seriesTitle) ?? volumeNumber);
+    unique.push({ item: entry.item, assignment });
+  }
+  const snapshot = () => ownershipCheck(seriesTitle, single, deps);
+  const owned = unique.length ? snapshot() : () => false;
+  const missing = unique.filter(v => !owned(v.assignment));
+  if (missing.length > MAX_VOLUMES_PER_REQUEST) {
+    throw new Error(`Series has ${missing.length} missing volumes. Maximum allowed is ${MAX_VOLUMES_PER_REQUEST} per request.`);
+  }
+  return {
+    missing, preserved: unique.length - missing.length,
+    volumes: [...volumes].sort((a, b) => a - b),
+    nowOwned: (assignment: IngestVolumeAssignment) => snapshot()(assignment),
+  };
+}
+
 export function isVolumeAlreadyInCalibre(
   seriesTitle: string,
   assignedIndex: number,
@@ -531,140 +613,10 @@ export function isVolumeAlreadyInCalibre(
   dependencies?: LnoriDependencies,
   volumeNamespace?: string,
 ): boolean {
-  if (dependencies?.force) {
-    return false;
-  }
-  if (dependencies?.isVolumeInLibrary) {
-    return dependencies.isVolumeInLibrary(seriesTitle, assignedIndex, title);
-  }
-
-  // The one volume model decides identity: a row matches when its namespace and volume agree
-  // with the incoming book, whatever flat number Calibre happens to store in series_index.
-  const queryKey: VolumeKey = volumeNamespace
-    ? { namespace: volumeNamespace, volume: assignedIndex }
-    : resolveCanonicalVolumeKey(title, seriesTitle) ?? {
-        namespace: "main",
-        volume: assignedIndex,
-      };
-  const rowMatches = (row: { title?: string | null; series?: string | null; series_index?: any }): boolean => {
-    for (const key of resolveCalibreVolumeKeys({
-      title: row.title ?? undefined,
-      series: row.series ?? undefined,
-      seriesIndex: row.series_index,
-    })) {
-      if (volumeKeysMatch(key, queryKey)) return true;
-    }
-    return false;
-  };
-
-  const dbPath = dependencies?.calibreDbPath || getCalibreDbPath();
-  if (fs.existsSync(dbPath)) {
-    try {
-      const db = new Database(dbPath, { readonly: true });
-      db.run("PRAGMA busy_timeout = 2000;");
-
-      const titleMatch = db.query(`
-        SELECT b.id FROM books b
-        WHERE LOWER(TRIM(b.title)) = LOWER(TRIM(?))
-        LIMIT 1
-      `).get(title);
-
-      if (titleMatch) {
-        db.close();
-        return true;
-      }
-
-      // Read the series' rows and compare them through the model. Calibre stores a namespace
-      // collision in the flat `series_index` (Bookworm's parts all sit at 1.x), so comparing
-      // the stored number alone misses books that are already on disk.
-      const seriesRows = db.query(`
-        SELECT b.id, b.title, b.series_index, s.name AS series FROM books b
-        JOIN books_series_link bsl ON b.id = bsl.book
-        JOIN series s ON bsl.series = s.id
-        WHERE LOWER(TRIM(s.name)) = LOWER(TRIM(?))
-        LIMIT 5000
-      `).all(seriesTitle) as any[];
-
-      for (const row of seriesRows) {
-        if (rowMatches(row)) {
-          db.close();
-          return true;
-        }
-      }
-
-      // A row can carry the series only in its title (multi-author franchises, renamed series).
-      const normSeries = seriesTitle.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-      if (normSeries && normSeries.length >= 3) {
-        const titleSearchPrefix = seriesTitle.slice(0, 20).toLowerCase();
-        const candidateRows = db.query(`
-          SELECT b.id, b.title, b.series_index, NULL AS series FROM books b
-          WHERE LOWER(b.title) LIKE ?
-          LIMIT 100
-        `).all(`%${titleSearchPrefix}%`) as any[];
-
-        for (const row of candidateRows) {
-          const rowTitle = (row.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-          if (!rowTitle) continue;
-          if (!(rowTitle.includes(normSeries) || normSeries.includes(rowTitle))) continue;
-          if (rowMatches(row)) {
-            db.close();
-            return true;
-          }
-        }
-      }
-
-      db.close();
-    } catch (err: any) {
-      console.warn(`[Lnori] SQLite duplicate check failed, trying calibredb: ${err?.message || err}`);
-    }
-  }
-
-  // Fallback: calibredb list, queried by the encoded series index of the model key.
-  try {
-    const safeSeries = seriesTitle.replace(/"/g, '\\"');
-    const listRes = runCalibredb([
-      "list",
-      "--with-library",
-      SERVER_URL,
-      "--search",
-      `series:"="${safeSeries}"" and series_index:=${assignedIndex}`,
-      "--for-machine",
-    ], dependencies);
-    if (listRes.status === 0 && listRes.stdout) {
-      try {
-        const parsed = JSON.parse(listRes.stdout);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return true;
-        }
-      } catch {
-        // ignore parse error on invalid JSON
-      }
-    }
-
-    const safeTitle = title.replace(/"/g, '\\"');
-    const titleRes = runCalibredb([
-      "list",
-      "--with-library",
-      SERVER_URL,
-      "--search",
-      `title:"="${safeTitle}""`,
-      "--for-machine",
-    ], dependencies);
-    if (titleRes.status === 0 && titleRes.stdout) {
-      try {
-        const parsed = JSON.parse(titleRes.stdout);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return true;
-        }
-      } catch {
-        // ignore parse error on invalid JSON
-      }
-    }
-  } catch {
-    // Ignore fallback failure
-  }
-
-  return false;
+  const assignment = resolveIngestVolumeAssignment(seriesTitle, {
+    volumeNumber: assignedIndex, title, namespace: volumeNamespace,
+  });
+  return ownershipCheck(seriesTitle, true, dependencies)(assignment);
 }
 
 export function getCalibredbPath(dependencies?: LnoriDependencies): string {
@@ -872,6 +824,7 @@ export function extractManifestFromHtml(
       }
     }
 
+    checkManifestSize(volumePaths.length);
     // Fallback: extract all /book/<id>/<slug> hrefs from html
     const bookLinks = Array.from(
       new Set(
@@ -883,6 +836,7 @@ export function extractManifestFromHtml(
     );
     for (const bPath of bookLinks) {
       if (!volumePaths.includes(bPath)) {
+        checkManifestSize(volumePaths.length + 1);
         volumePaths.push(bPath);
       }
     }
@@ -1655,20 +1609,51 @@ export async function ingestLnoriSeries(
   if (manifest.volumePaths.length === 0) {
     throw new Error(`No volumes found in Lnori ${manifest.type} manifest for: ${url}`);
   }
-  if (manifest.volumePaths.length > MAX_VOLUMES_PER_REQUEST) {
-    throw new Error(
-      `Lnori manifest contains ${manifest.volumePaths.length} volumes; maximum allowed is ${MAX_VOLUMES_PER_REQUEST} per request`,
-    );
-  }
-
   if (dependencies?.signal?.aborted) {
     throw new Error("Lnori ingestion aborted by client");
   }
 
-  const totalCount = manifest.volumePaths.length;
-  let importedCount = 0;
-  let duplicateCount = 0;
+  const entries: { item: LnoriVolumeMetadata; label: string; sourceSeries?: string; number?: number }[] = [];
   let skippedMissing = 0;
+  for (const volPath of new Set(manifest.volumePaths)) {
+    if (dependencies?.signal?.aborted) throw new Error("Lnori ingestion aborted by client");
+    const fullVolUrl = volPath.startsWith("http")
+      ? volPath
+      : `https://lnori.com${volPath.startsWith("/") ? "" : "/"}${volPath}`;
+    let volMeta: LnoriVolumeMetadata | null = null;
+    try {
+      const volHtml = await fetchLnoriHtml(fullVolUrl, dependencies);
+      const volParsedUrl = parseLnoriUrl(fullVolUrl);
+      volMeta = parseVolumeAppData(volHtml, volParsedUrl?.id);
+    } catch (err: any) {
+      if (
+        dependencies?.signal?.aborted ||
+        err?.name === "AbortError" ||
+        err?.message?.includes("aborted")
+      ) {
+        throw err;
+      }
+      console.error(`[Lnori] Failed to inspect volume ${volPath}:`, err?.message || err);
+    }
+
+    if (!volMeta || !volMeta.epubFilename) {
+      console.warn(`[Lnori] Skipping volume without epub_filename: ${volPath}`);
+      skippedMissing++;
+      continue;
+    }
+    if (manifest.type === "series" && volMeta.seriesId && String(volMeta.seriesId) !== manifest.seriesId) continue;
+    const slug = fullVolUrl.split("/").pop()!.replace(/[-_]+/g, " ");
+    const label = [volMeta.name, volMeta.epubFilename, slug].find(text => parseVolumeNamespace(text) !== "main")
+      || volMeta.name || volMeta.epubFilename;
+    entries.push({
+      item: volMeta, label, sourceSeries: volMeta.seriesTitle,
+      number: volMeta.volumeNumber ?? extractVolumeNumber(slug) ?? undefined,
+    });
+  }
+  const plan = planNovelDownloads(manifest.seriesTitle, manifest.type === "book", entries, dependencies);
+  const totalCount = plan.missing.length;
+  let importedCount = 0;
+  let duplicateCount = plan.preserved;
   let skippedErrors = 0;
   const calibreBookIds: number[] = [];
   const failedVolumeDetails: LnoriFailedVolume[] = [];
@@ -1681,6 +1666,7 @@ export async function ingestLnoriSeries(
     status: `Found ${totalCount} volume${totalCount === 1 ? "" : "s"} in series "${manifest.seriesTitle}"`,
     data: {
       action: "manifest_ready",
+      preserved: plan.preserved,
       seriesTitle: manifest.seriesTitle,
       author: manifest.author,
       totalCount,
@@ -1689,7 +1675,6 @@ export async function ingestLnoriSeries(
   });
 
   const workDir = await fs.promises.mkdtemp(path.join(os.tmpdir(), "lnori-"));
-  const collectedVolumes: number[] = [];
 
   try {
     for (let idx = 0; idx < totalCount; idx++) {
@@ -1697,82 +1682,11 @@ export async function ingestLnoriSeries(
         throw new Error("Lnori ingestion aborted by client");
       }
 
-      const volPath = manifest.volumePaths[idx];
-      const fullVolUrl = volPath.startsWith("http")
-        ? volPath
-        : `https://lnori.com${volPath.startsWith("/") ? "" : "/"}${volPath}`;
+      const { item: volMeta, assignment } = plan.missing[idx];
       const volNum = idx + 1;
-
-      await reportProgress(onProgress, {
-        phase: "volume",
-        index: volNum,
-        total: totalCount,
-        volumeTitle: `${manifest.seriesTitle} (Vol ${volNum})`,
-        status: `_[Volume ${escapeTelegramMarkdown(String(volNum))}/${escapeTelegramMarkdown(String(totalCount))}] Inspecting volume metadata..._\n\`${escapeTelegramMarkdown(fullVolUrl)}\``,
-        data: {
-          action: "inspecting",
-          volumeIndex: volNum,
-          volumeUrl: fullVolUrl,
-        },
-      });
-
-      let volMeta: LnoriVolumeMetadata | null = null;
-      try {
-        const volHtml = await fetchLnoriHtml(fullVolUrl, dependencies);
-        const volParsedUrl = parseLnoriUrl(fullVolUrl);
-        volMeta = parseVolumeAppData(volHtml, volParsedUrl?.id);
-      } catch (err: any) {
-        if (
-          dependencies?.signal?.aborted ||
-          err?.name === "AbortError" ||
-          err?.message?.includes("aborted")
-        ) {
-          throw err;
-        }
-        console.error(`[Lnori] Failed to inspect volume ${volPath}:`, err?.message || err);
-      }
-
-      if (!volMeta || !volMeta.epubFilename) {
-        console.warn(`[Lnori] Skipping volume without epub_filename: ${volPath}`);
-        await reportProgress(onProgress, {
-          phase: "volume",
-          index: volNum,
-          total: totalCount,
-          volumeTitle: `${manifest.seriesTitle} (Vol ${volNum})`,
-          status: `[Volume ${volNum}/${totalCount}] Skipping volume without EPUB filename`,
-          data: {
-            action: "skipped",
-            reason: "missing_epub",
-            volumeIndex: volNum,
-          },
-        });
-        skippedMissing++;
-        continue;
-      }
-
-      const assignedIndex = volMeta.volumeNumber === undefined ? volNum : volMeta.volumeNumber;
-      // One volume model for every source: the assignment decides the namespace, the title and
-      // the flat `series_index` Calibre stores, so the duplicate gate below compares like with like.
-      const assignment = resolveIngestVolumeAssignment(manifest.seriesTitle, {
-        volumeNumber: assignedIndex,
-        title: volMeta.name
-          ? `${manifest.seriesTitle}: ${volMeta.name}`
-          : `${manifest.seriesTitle}: Volume ${assignedIndex}`,
-      });
-      const calibreSeriesIndex = assignment.seriesIndex;
-      collectedVolumes.push(assignedIndex);
-      const title = `${manifest.seriesTitle}: Volume ${assignedIndex}`;
-
-      // Pre-download duplicate detection: check if volume already exists in Calibre
-      if (
-        isVolumeAlreadyInCalibre(
-          manifest.seriesTitle,
-          assignment.key.volume,
-          title,
-          dependencies,
-          assignment.key.namespace,
-        )
-      ) {
+      const assignedIndex = assignment.key.volume;
+      const { seriesIndex: calibreSeriesIndex, title } = assignment;
+      if (plan.nowOwned(assignment)) {
         console.log(
           `[Lnori] Volume ${assignedIndex} of "${manifest.seriesTitle}" already in library, skipping`,
         );
@@ -2129,10 +2043,7 @@ export async function ingestLnoriSeries(
     duplicateCount,
     skippedErrors,
     totalCount,
-    volumes:
-      collectedVolumes.length > 0
-        ? Array.from(new Set(collectedVolumes)).sort((a, b) => a - b)
-        : Array.from({ length: totalCount }, (_, i) => i + 1),
+    volumes: plan.volumes,
     calibreBookIds,
     ...(finalError ? { error: finalError } : {}),
     ...(finalErrorDetails ? { errorDetails: finalErrorDetails } : {}),
