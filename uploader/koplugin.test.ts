@@ -10775,7 +10775,7 @@ print("prune_ok=" .. tostring(pruned.removed == 2 and pruned.bytes_freed == 130 
 local cleared = Cache.clearDir("/c", mock_io)
 print("clear_ok=" .. tostring(cleared.removed == 1 and cleared.bytes_freed == 40))
 
--- 2. Outbox module tests (dedup + cap + remove)
+-- 2. Outbox module tests (dedup + retention/order + remove)
 local Outbox = require("lighthouse_outbox")
 Outbox.enqueue(G_reader_settings, "/a.epub")
 Outbox.enqueue(G_reader_settings, "/b.epub")
@@ -10784,7 +10784,11 @@ print("outbox_dedup=" .. tostring(Outbox.count(G_reader_settings) == 2))
 for i = 1, 105 do
   Outbox.enqueue(G_reader_settings, "/cap_" .. tostring(i) .. ".epub")
 end
-print("outbox_cap=" .. tostring(Outbox.count(G_reader_settings) == Outbox.MAX_ITEMS))
+local outbox_entries = Outbox.list(G_reader_settings)
+print("outbox_retains_order=" .. tostring(#outbox_entries == 107
+  and outbox_entries[1] == "/a.epub"
+  and outbox_entries[3] == "/cap_1.epub"
+  and outbox_entries[107] == "/cap_105.epub"))
 Outbox.clear(G_reader_settings)
 print("outbox_cleared=" .. tostring(Outbox.count(G_reader_settings) == 0))
 
@@ -11092,7 +11096,7 @@ describe("plugin v1.12.0 production hardening, caching, offline outbox, and diag
     expect(out.prune_ok).toBe("true");
     expect(out.clear_ok).toBe("true");
     expect(out.outbox_dedup).toBe("true");
-    expect(out.outbox_cap).toBe("true");
+    expect(out.outbox_retains_order).toBe("true");
     expect(out.outbox_cleared).toBe("true");
     expect(out.retry_503).toBe("true");
     expect(out.retry_timeout).toBe("true");
