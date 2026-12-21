@@ -91,8 +91,12 @@ back to Lnori. Re-enabling a source requires restoring its entry in `sources.jso
   links) and Internet Archive (explicit open-license rights only, `access-restricted-item` excluded)
   open only on demand, show Details and an explicit Import button, and reuse existing EPUB validation
   and duplicate handling. Internet Archive re-checks item rights before importing.
-- **Discovery:** Open Library supplies trending/search results as public detail links only; no
-  lending or download action is offered.
+- **Discovery:** Open Library is marked **Discovery Only · No direct EPUB**. Choose **Find EPUB**
+  to search enabled Project Gutenberg and Internet Archive catalogs by title. Check the provider
+  and edition before choosing **Import**. A failed catalog can be retried independently of importing.
+- **Import status:** **Imported** and **Already in Library** require a verified Calibre book ID.
+  A failed card shows Download, EPUB Validation or Calibre and offers **Retry**. If the connection
+  drops or the ID cannot be verified, check the library before retrying.
 - **UI:** Source selection, loading, empty and retry states are dynamic in Discover. Untrusted
   titles/authors/URLs are rendered via the existing escaping helpers; Open Library has no import
   button. The Connection Guide includes a Discover Sources tab. No background crawls or SDK exist;

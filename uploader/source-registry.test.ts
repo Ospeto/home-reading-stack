@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it } from "bun:test";
+import { Database } from "bun:sqlite";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -12,6 +14,7 @@ import {
 } from "./source-registry";
 import {
   handleRequest,
+  ingestBookFile,
   setServerDependenciesForTest,
   resetServerDependenciesForTest,
   setServerJobQueueForTest,
@@ -72,7 +75,10 @@ function fixtureSource(id: string, kind: "novels" | "epub" | "discovery", hosts:
   return { id, label: `Fixture ${id}`, kind, hosts };
 }
 
+let restoreCatalog: (() => void) | undefined;
 afterEach(async () => {
+  restoreCatalog?.();
+  restoreCatalog = undefined;
   resetServerDependenciesForTest();
   resetActiveLnoriStateForTest();
   setServerJobQueueForTest(null);
@@ -252,13 +258,127 @@ describe("source routes", () => {
     expect(G.__sourceImportCalls).toEqual([]);
   });
 
+  function scratchCatalog() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "source-catalog-"));
+    tempRoots.push(dir);
+    const dbPath = path.join(dir, "metadata.db");
+    const db = new Database(dbPath);
+    db.run("CREATE TABLE books (id INTEGER PRIMARY KEY, uuid TEXT)");
+    db.run("CREATE TABLE data (book INTEGER, format TEXT)");
+    const writer = path.join(dir, "calibredb");
+    fs.writeFileSync(writer, '#!/bin/sh\n[ "$1" = list ] || exit 1\ncat "$0.json"\n', { mode: 0o700 });
+    const sync = () => fs.writeFileSync(writer + ".json", JSON.stringify(db.query("SELECT * FROM books").all()));
+    sync();
+    const env = { CALIBRE_DB_PATH: process.env.CALIBRE_DB_PATH, CALIBREDB_PATH: process.env.CALIBREDB_PATH };
+    process.env.CALIBRE_DB_PATH = dbPath;
+    process.env.CALIBREDB_PATH = writer;
+    restoreCatalog = () => {
+      db.close();
+      for (const [key, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
+    };
+    return { db, sync, dir, writer, add() {
+      db.run("INSERT INTO books VALUES (42, 'local-uuid')");
+      db.run("INSERT INTO data VALUES (42, 'EPUB')");
+      sync();
+    } };
+  }
+
+  const postImport = () => handleRequest(new Request("http://localhost/api/sources/alpha/import", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: "private-key" }),
+  }), localServer);
+
+  it("verifies fresh duplicates and rejects stale, missing or ambiguous Calibre IDs", async () => {
+    await reloadSourceRegistry(codeFixtureRoot(["alpha"], { alpha: sourceJson("alpha", "epub", ["alpha.example"]) }));
+    const catalog = scratchCatalog();
+    catalog.add();
+    let result: any = { success: true, duplicate: true, bookId: 42 };
+    setServerDependenciesForTest({ sourceImporter: async () => result });
+    expect(await (await postImport()).json()).toEqual({ ok: true, result });
+    for (const bookId of [null, undefined, 0, -1, 1.5, "42", 777]) {
+      result = { success: true, duplicate: false, bookId };
+      const response = await postImport();
+      expect(response.ok).toBe(false);
+      expect(await response.json()).toMatchObject({ ok: false, stage: "Calibre" });
+    }
+    result = { success: true, duplicate: false, bookId: 42 };
+    expect((await postImport()).ok).toBe(false);
+    catalog.db.run("DELETE FROM data");
+    result.duplicate = true;
+    expect((await postImport()).ok).toBe(false);
+  });
+
+  it("blocks split catalogs before an add and checks the post-write catalog without repeating the add", async () => {
+    await reloadSourceRegistry(codeFixtureRoot(["alpha"], { alpha: sourceJson("alpha", "epub", ["alpha.example"]) }));
+    const catalog = scratchCatalog();
+    catalog.add();
+    catalog.db.run("UPDATE books SET uuid='different'");
+    let calls = 0;
+    setServerDependenciesForTest({ sourceImporter: async () => {
+      calls++;
+      return { success: true, duplicate: false, bookId: 1863 };
+    } });
+    for (const expected of [0, 1]) {
+      const response = await postImport();
+      expect(response.ok).toBe(false);
+      expect(await response.json()).toMatchObject({ ok: false, stage: "Calibre", error: expect.stringMatching(/catalog.*mismatch/i) });
+      expect(calls).toBe(expected);
+      catalog.sync();
+    }
+  });
+
+  it("returns staged errors and fixed stderr without raw input or diagnostic details", async () => {
+    const secret = "https://private.example/token /private/file private-key";
+    await reloadSourceRegistry(codeFixtureRoot(["alpha"], { alpha: "export default {id:'alpha',label:'Alpha',kind:'epub',hosts:['alpha.example'],resolve:async()=>{throw Error('" + secret + "')}}" }));
+    scratchCatalog();
+    const original = console.error;
+    const logs: string[] = [];
+    console.error = (...args) => { logs.push(args.join(" ")); };
+    try {
+      for (const stage of ["Download", "EPUB Validation", "Calibre"]) {
+        if (stage !== "Download") setServerDependenciesForTest({ sourceImporter: async () => ({ success: false, rejected: stage === "EPUB Validation", error: secret }) });
+        const response = await postImport();
+        expect(response.ok).toBe(false);
+        const payload = await response.json();
+        expect(payload).toMatchObject({ ok: false, stage, error: expect.any(String) });
+        expect(logs.at(-1)).toContain("source=alpha stage=" + stage + " status=" + response.status + " reason=");
+        expect(JSON.stringify([payload, logs])).not.toMatch(/private|token|https:/);
+      }
+      expect(logs).toHaveLength(3);
+    } finally { console.error = original; }
+  });
+
+  it("rejects ambiguous CLI output even when the first ID appears in the reader", async () => {
+    const { db, dir, writer } = scratchCatalog();
+    const book = path.join(dir, "Catalog Fixture.epub");
+    fs.writeFileSync(path.join(dir, "mimetype"), "application/epub+zip");
+    fs.mkdirSync(path.join(dir, "META-INF"));
+    fs.writeFileSync(path.join(dir, "META-INF/container.xml"), '<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>');
+    fs.writeFileSync(path.join(dir, "book.opf"), '<package><metadata><dc:title>Catalog Fixture</dc:title></metadata></package>');
+    expect(spawnSync("zip", ["-q", "-0", book, "mimetype", "META-INF/container.xml", "book.opf"], { cwd: dir }).status).toBe(0);
+    fs.writeFileSync(writer, '#!/bin/sh\necho "Added book ids: 42, 43"\necho "Added book ids: 44"\n');
+    db.run("INSERT INTO books VALUES (42, 'uuid')");
+    db.run("INSERT INTO data VALUES (42, 'EPUB')");
+    setServerDependenciesForTest({ getCalibreBooks: () => [] });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("{}", { status: 404 })) as typeof fetch;
+    try {
+      const result = await ingestBookFile(book, path.basename(book), new Map());
+      expect(result).toMatchObject({ success: false, missingId: true });
+    } finally { globalThis.fetch = originalFetch; }
+  });
+
   it("accepts only a JSON key for an enabled EPUB source and returns the importer result", async () => {
     G.__sourceImportCalls = [];
     await reloadSourceRegistry(codeFixtureRoot(["alpha"], {
       alpha: sourceJson("alpha", "epub", ["alpha.example"]),
     }));
+    const catalog = scratchCatalog();
     setServerDependenciesForTest({
       sourceImporter: async (source, key) => {
+        catalog.add();
         G.__sourceImportCalls.push([source.id, key]);
         return { success: true, bookId: 42, duplicate: false, message: "Added" };
       },
@@ -268,11 +388,11 @@ describe("source routes", () => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ key: "book-42" }),
-    }), localServer);
+    }), { ...localServer, timeout: (_req: Request, seconds: number) => { expect(seconds).toBe(255); } });
     expect(result.status).toBe(200);
     expect(await result.json()).toEqual({
       ok: true,
-      result: { success: true, bookId: 42, duplicate: false, message: "Added" },
+      result: { success: true, bookId: 42, duplicate: false },
     });
     expect(G.__sourceImportCalls).toEqual([["alpha", "book-42"]]);
 

@@ -4230,9 +4230,11 @@
         <p class="text-xs text-zinc-300 leading-relaxed">
           Discover is driven by the backend registry. Enabled sources only are listed in the Source control:
           Elsci.one and Lnori (novels) plus Standard Ebooks, Project Gutenberg OPDS, Open Library (discovery links),
-          and Internet Archive (open-license EPUBs). Open Library cards only open the public details page; EPUB
-          cards offer Details and an explicit Import button. Core novels feeds, ownership badges and existing
-          Light Novel tabs remain unchanged.
+          and Internet Archive (open-license EPUBs). Open Library is marked Discovery Only · No direct EPUB.
+          Choose Find EPUB to search enabled Gutenberg and Internet Archive catalogs by title, then check the
+          edition and choose Import. Imported and Already in Library require a verified Calibre ID.
+          Failed cards show Download, EPUB Validation or Calibre and offer Retry. If the status is unknown
+          or the ID is unverified, check your library before retrying.
         </p>
         <div class="p-3.5 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2 text-xs text-zinc-300">
           <div class="bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 font-mono text-[11px] text-emerald-300 overflow-x-auto whitespace-nowrap">GET /api/sources</div>
@@ -6380,7 +6382,7 @@
     // existing Discover feed/modal; EPUB sources render their own isolated feed panel.
     const discoverSourcesState = { loaded: false, sources: [], requestSeq: 0, feedSeq: 0, activeFeedId: '', loading: false };
     const discoverSourceLabels = { lnori: 'Lnori', elscione: 'Elsci.one' };
-    let sourceFeedCache = {};
+
 
     function isNovelSourceEntry(source) {
       return source && source.kind === 'novels';
@@ -6490,22 +6492,47 @@
       document.getElementById('discoverPagination')?.classList.add('hidden');
       if (stateEl) stateEl.textContent = 'Loading ' + sourceFeedLabelById(sourceId) + '…';
       setHtml(grid, '<div class="col-span-full text-xs text-zinc-400 py-6">Loading catalog…</div>');
-      const params = new URLSearchParams();
-      if (query && query.trim()) params.set('q', query.trim());
-      const cacheKey = sourceId + ':' + params.toString();
       try {
-        const res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/feed?' + params.toString(), { cache: 'no-store' });
+        const items = await fetchSourceItems(sourceId, query);
         if (seq !== discoverSourcesState.feedSeq) return;
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        if (seq !== discoverSourcesState.feedSeq) return;
-        const items = Array.isArray(data.items) ? data.items.filter(item => item && typeof item.key === 'string' && typeof item.url === 'string' && /^https:\/\//i.test(item.url)) : [];
-        sourceFeedCache[cacheKey] = items;
         renderSourceFeedCards(items, sourceId);
       } catch (err) {
         if (seq !== discoverSourcesState.feedSeq) return;
         if (stateEl) stateEl.textContent = 'Could not load ' + sourceFeedLabelById(sourceId);
         setHtml(grid, '<div class="col-span-full text-center py-6 px-4 ui-card rounded-xl text-xs space-y-2"><div class="text-rose-400 font-bold">Failed to load source catalog (' + escapeHtml(formatCleanErrorMessage(err.message)) + ')</div><div class="text-zinc-500 text-[11px]">Check connection or retry.</div><button onclick="loadSourceFeed(\'' + escapeHtml(sourceId) + '\', (document.getElementById(\'discoverSearchInput\') || {}).value || \'\')" class="px-3 py-1.5 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg text-xs font-semibold mt-2 cursor-pointer active:scale-[0.96]">Retry</button></div>');
+      }
+    }
+
+    async function fetchSourceItems(sourceId, query) {
+      const params = new URLSearchParams();
+      if (query.trim()) params.set('q', query.trim());
+      const res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/feed?' + params.toString(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      const items = Array.isArray(data.items) ? data.items.filter(item => item && typeof item.key === 'string' && typeof item.url === 'string' && /^https:\/\//i.test(item.url)) : [];
+      return items.map(item => ({ ...item, provider: sourceId }));
+    }
+
+    async function findSourceEpub(title) {
+      const seq = ++discoverSourcesState.feedSeq;
+      const state = document.getElementById('sourceFeedState');
+      const grid = document.getElementById('sourceFeedGrid');
+      const providers = discoverSourcesState.sources.filter(s => s.kind === 'epub' && ['gutenberg', 'archive'].includes(s.id));
+      state.textContent = 'Finding EPUBs for “' + title + '”…';
+      grid.replaceChildren();
+      const results = await Promise.allSettled(providers.map(s => fetchSourceItems(s.id, title)));
+      if (seq !== discoverSourcesState.feedSeq) return;
+      const failed = providers.filter((_, i) => results[i].status === 'rejected');
+      const items = results.flatMap(r => r.status === 'fulfilled' ? r.value : []);
+      renderSourceFeedCards(items, 'openlibrary');
+      state.textContent = providers.length ? items.length + ' EPUB results for “' + title + '”' : 'Enable Project Gutenberg or Internet Archive to find EPUBs.';
+      if (failed.length) {
+        state.textContent += ' · Unavailable: ' + failed.map(s => sourceFeedLabelById(s.id)).join(', ') + ' ';
+        const retry = document.createElement('button');
+        retry.textContent = 'Retry';
+        retry.className = 'text-amber-400 font-bold';
+        retry.onclick = () => findSourceEpub(title);
+        state.append(retry);
       }
     }
 
@@ -6520,42 +6547,80 @@
       }
       if (stateEl) stateEl.textContent = items.length + ' result' + (items.length === 1 ? '' : 's') + ' from ' + sourceFeedLabelById(sourceId);
       const html = items.map((item, index) => {
-        const key = escapeHtml(item.key);
+        const provider = discoverSourcesState.sources.find(s => s.id === item.provider);
         const title = escapeHtml(item.title || 'Untitled');
         const author = escapeHtml(item.author || 'Unknown author');
         const url = escapeHtml(item.url);
         const cover = typeof item.cover === 'string' && /^https:\/\//i.test(item.cover) ? '<img src="' + escapeHtml(item.cover) + '" alt="" loading="lazy" decoding="async" class="w-full aspect-[2/3] rounded-xl object-cover mb-2.5 bg-zinc-950">' : '<div class="w-full aspect-[2/3] rounded-xl mb-2.5 bg-zinc-950 flex items-center justify-center text-zinc-500 text-xs font-semibold">' + escapeHtml((item.title || '?').slice(0, 1)) + '</div>';
-        const isDiscovery = sourceFeedLabelById(sourceId) && discoverSourcesState.sources.find(s => s.id === sourceId)?.kind === 'discovery';
+        const isDiscovery = provider?.kind === 'discovery';
+        const action = isDiscovery ? 'Find EPUB' : 'Import';
         return '<div class="bg-zinc-900/50 border border-white/10 rounded-2xl p-2.5 sm:p-3 flex flex-col">' +
           cover +
+          '<div class="text-[10px] text-amber-400 font-semibold">' + (isDiscovery ? 'Discovery Only · No direct EPUB' : escapeHtml(sourceFeedLabelById(item.provider))) + '</div>' +
           '<h3 class="text-xs sm:text-sm font-bold text-white leading-snug line-clamp-2">' + title + '</h3>' +
           '<div class="text-[10px] text-zinc-400 truncate pt-1">By <span class="text-zinc-300">' + author + '</span></div>' +
           '<div class="flex items-center gap-1.5 mt-2 pt-2 border-t border-white/5">' +
           '<a href="' + url + '" target="_blank" rel="noopener noreferrer nofollow" class="flex-1 text-center py-1.5 px-2 bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-white text-[11px] font-semibold rounded-xl border border-white/10">' + (isDiscovery ? 'Details' : 'Open details') + '</a>' +
-          (isDiscovery ? '' : '<button type="button" id="sourceImportBtn-' + index + '" onclick="importSourceBook(\'' + escapeHtml(sourceId) + '\', \'' + key + '\', this)" class="flex-1 py-1.5 px-2 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-[11px] rounded-xl active:scale-[0.96]">Import</button>') +
-          '</div></div>';
+          '<button type="button" id="sourceImportBtn-' + index + '" data-item="' + index + '" class="flex-1 py-1.5 px-2 bg-amber-400 hover:bg-amber-300 text-zinc-950 font-bold text-[11px] rounded-xl active:scale-[0.96]">' + action + '</button>' +
+          '</div><div role="status" class="text-xs text-rose-400"></div></div>';
       }).join('');
       setHtml(grid, html);
+      grid.querySelectorAll('button[data-item]').forEach(button => {
+        const item = items[Number(button.dataset.item)];
+        button.onclick = () => {
+          const provider = discoverSourcesState.sources.find(s => s.id === item.provider);
+          if (provider?.kind === 'discovery') return findSourceEpub(item.title);
+          if (provider?.kind === 'epub') return importSourceBook(provider.id, item.key, button);
+        };
+      });
     }
 
     async function importSourceBook(sourceId, key, button) {
-      if (!sourceId || !key) return;
-      if (button) { button.disabled = true; button.textContent = 'Importing…'; }
+      if (!sourceId || !key || button.disabled) return;
+      const status = button.parentElement.nextElementSibling;
+      const fail = message => {
+        status.textContent = message;
+        button.disabled = false;
+        button.textContent = 'Retry';
+      };
+      status.textContent = '';
+      button.disabled = true;
+      button.textContent = 'Importing…';
+      let res, data;
       try {
-        const res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/import', {
+        res = await fetch('/api/sources/' + encodeURIComponent(sourceId) + '/import', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ key: key }),
         });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) throw new Error(data.error || ('HTTP ' + res.status));
-        if (button) button.textContent = 'Imported';
-        showToast('Imported to your library');
-        loadBooks();
-      } catch (err) {
-        if (button) { button.disabled = false; button.textContent = 'Import'; }
-        showToast('Import failed: ' + formatCleanErrorMessage(err.message), 'error');
+        data = await res.json();
+      } catch {
+        return fail('Import status unknown. Check your library before retrying.');
       }
+      if (!res.ok || data?.ok !== true) {
+        const reasons = {
+          'Download': ['Could not download the EPUB.', 'The download timed out.'],
+          'EPUB Validation': ['The file did not pass EPUB validation.'],
+          'Calibre': [
+            'Could not confirm the import. Check the library before retrying.',
+            'Catalog mismatch. Check the library before retrying.',
+            'Calibre returned no verified book ID. Check the library before retrying.',
+            'Multiple library records match this book.',
+          ],
+        };
+        if (typeof data?.stage === 'string' && Object.hasOwn(reasons, data.stage)) {
+          const allowed = reasons[data.stage];
+          return fail(data.stage + ': ' + (allowed.includes(data.error) ? data.error : allowed[0]));
+        }
+        return fail('Import status unknown. Check your library before retrying.');
+      }
+      const result = data.result;
+      if (result?.success !== true || !Number.isSafeInteger(result.bookId) || result.bookId <= 0 || typeof result.duplicate !== 'boolean') {
+        return fail('Calibre: No verified library ID. Check your library before retrying.');
+      }
+      button.textContent = result.duplicate ? 'Already in Library' : 'Imported';
+      showToast(button.textContent);
+      loadBooks();
     }
 
     async function setDiscoverSourceFilter(src) {

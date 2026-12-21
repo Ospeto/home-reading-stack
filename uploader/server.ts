@@ -3401,7 +3401,7 @@ export function getCalibreHashMap(
  * Ingests a single book file into Calibre.
  * Strictly enforces canonical EPUB-only format policy.
  */
-export async function ingestBookFile(filePath: string, originalFileName: string) {
+export async function ingestBookFile(filePath: string, originalFileName: string, sourceCatalog?: Map<number, string>) {
   const ext = path.extname(originalFileName).toLowerCase();
   const format = ext.replace(/^\./, "").toUpperCase();
 
@@ -3469,6 +3469,7 @@ export async function ingestBookFile(filePath: string, originalFileName: string)
     catalogFetchFailed = true;
     books = [];
   }
+  if (sourceCatalog && catalogFetchFailed) throw new Error("Catalog unavailable");
   const fileHash = getKOReaderBinary256(filePath);
 
   // 1. Check if exact hash exists in Calibre Library
@@ -3508,8 +3509,9 @@ export async function ingestBookFile(filePath: string, originalFileName: string)
         },
       )
     ) {
+      if (sourceCatalog && existingBook) return { success: false, ambiguous: true };
       existingBook = b;
-      break;
+      if (!sourceCatalog) break;
     }
   }
 
@@ -3554,6 +3556,12 @@ export async function ingestBookFile(filePath: string, originalFileName: string)
   if (addRes.status === 0) {
     const match = addRes.stdout?.match(/Added book ids?:?\s*([0-9]+)/i);
     const newId = match ? parseInt(match[1], 10) : null;
+    if (sourceCatalog) {
+      const reports = addRes.stdout.split(/\r?\n/).filter(line => /Added book ids?/i.test(line));
+      if (!newId || !Number.isSafeInteger(newId) || reports.length !== 1 ||
+          !/^Added book ids?:?\s*\d+$/i.test(reports[0].trim())) return { success: false, missingId: true };
+      if (sourceCatalog.has(newId) || !readSourceCatalog().epubs.has(newId)) throw new CatalogMismatch();
+    }
 
     if (newId) {
       const freshBooks = getCalibreBooks(true);
@@ -4086,10 +4094,47 @@ function sourceMethodNotAllowed(origin: string | undefined, allow: string): Resp
   return response;
 }
 
+class CatalogMismatch extends Error {}
+
+// The normal catalog fallback reads from the writer itself and can hide a split library.
+function readSourceCatalog() {
+  const db = new Database(getCalibreDbPath(), { readonly: true });
+  try {
+    const rows = db.query(
+      "SELECT id, uuid, EXISTS(SELECT 1 FROM data WHERE book = books.id AND format = 'EPUB') AS epub FROM books",
+    ).all() as { id: number; uuid: string; epub: number }[];
+    return {
+      ids: new Map(rows.map(row => [row.id, row.uuid])),
+      epubs: new Set(rows.filter(row => row.epub).map(row => row.id)),
+    };
+  } finally { db.close(); }
+}
+
+function checkSourceCatalog() {
+  const list = runCalibredb(["list", "--with-library", SERVER_URL, "--fields", "id,uuid", "--for-machine"]);
+  const writer = list.status === 0 && safeParseJson(list.stdout);
+  if (!Array.isArray(writer)) throw new Error("Writer unavailable");
+  const catalog = readSourceCatalog();
+  if (writer.length !== catalog.ids.size || new Set(writer.map(row => row.id)).size !== writer.length ||
+      writer.some(row => !row.uuid || catalog.ids.get(row.id) !== row.uuid)) throw new CatalogMismatch();
+  return catalog;
+}
+
+const importFailures = {
+  download_failed: ["Download", 502, "Could not download the EPUB."],
+  download_timeout: ["Download", 504, "The download timed out."],
+  invalid_epub: ["EPUB Validation", 422, "The file did not pass EPUB validation."],
+  catalog_mismatch: ["Calibre", 409, "Catalog mismatch. Check the library before retrying."],
+  missing_id: ["Calibre", 502, "Calibre returned no verified book ID. Check the library before retrying."],
+  ambiguous: ["Calibre", 409, "Multiple library records match this book."],
+  calibre_failed: ["Calibre", 502, "Could not confirm the import. Check the library before retrying."],
+} as const;
+
 async function handleSourceRoutes(
   req: Request,
   url: URL,
   corsOrigin: string | undefined,
+  server?: any,
 ): Promise<Response | null> {
   if (url.pathname !== "/api/sources" && !url.pathname.startsWith("/api/sources/")) return null;
   const method = req.method.toUpperCase();
@@ -4173,25 +4218,40 @@ async function handleSourceRoutes(
     return jsonResponse({ error: "Invalid key" }, 400, corsOrigin);
   }
 
-  const importer = serverDependencies.sourceImporter ?? (async (sourceValue: Source, sourceKey: string) => {
-    const prepared = await downloadSourceEpub(sourceValue, sourceKey);
+  server?.timeout?.(req, 255);
+  const fail = (reason: keyof typeof importFailures) => {
+    const [stage, status, error] = importFailures[reason];
+    console.error(`[source-import] source=${id} stage=${stage} status=${status} reason=${reason}`);
+    return jsonResponse({ ok: false, stage, error }, status, corsOrigin);
+  };
+  const importer = serverDependencies.sourceImporter;
+  let prepared;
+  if (!importer) {
     try {
-      return await ingestBookFile(prepared.filePath, prepared.fileName);
-    } finally {
-      prepared.cleanup();
+      prepared = await downloadSourceEpub(source, key);
+    } catch (error) {
+      return fail(error instanceof Error && /timed out/i.test(error.message) ? "download_timeout" : "download_failed");
     }
-  });
-
+  }
   try {
-    const result = await importer(source, key);
-    if (!result || result.success !== true) {
-      return jsonResponse({ error: sanitizeErrorMessage(result?.error || "Import failed") }, 422, corsOrigin);
-    }
-    return jsonResponse({ ok: true, result }, 200, corsOrigin);
-  } catch (error: any) {
-    const message = sanitizeErrorMessage(error) || "Source import failed";
-    const status = /timed out/i.test(message) ? 504 : 502;
-    return jsonResponse({ error: message }, status, corsOrigin);
+    const before = checkSourceCatalog();
+    const result = importer ? await importer(source, key)
+      : await ingestBookFile(prepared!.filePath, prepared!.fileName, before.ids);
+    if (result?.rejected) return fail("invalid_epub");
+    if (result?.ambiguous) return fail("ambiguous");
+    if (result?.missingId) return fail("missing_id");
+    if (result?.success !== true) return fail("calibre_failed");
+    const { bookId, duplicate } = result;
+    if (!Number.isSafeInteger(bookId) || bookId <= 0 || typeof duplicate !== "boolean") return fail("missing_id");
+    const after = checkSourceCatalog();
+    if (!after.epubs.has(bookId) || (duplicate
+      ? !before.epubs.has(bookId) || before.ids.get(bookId) !== after.ids.get(bookId)
+      : before.ids.has(bookId))) return fail("catalog_mismatch");
+    return jsonResponse({ ok: true, result: { success: true, bookId, duplicate } }, 200, corsOrigin);
+  } catch (error) {
+    return fail(error instanceof CatalogMismatch ? "catalog_mismatch" : "calibre_failed");
+  } finally {
+    prepared?.cleanup();
   }
 }
 
@@ -7500,7 +7560,7 @@ async function handleRequestCore(
     }
   }
 
-  const sourceRouteResponse = await handleSourceRoutes(req, url, corsOrigin);
+  const sourceRouteResponse = await handleSourceRoutes(req, url, corsOrigin, server);
   if (sourceRouteResponse) return sourceRouteResponse;
 
   // API: Light Novel Discovery Ingest (Lnori & Elsci.one 1-Click Queue)

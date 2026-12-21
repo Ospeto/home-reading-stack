@@ -62,7 +62,8 @@ describe("Sources UI static contract", () => {
     expect(html).toContain("const title = escapeHtml(item.title || 'Untitled');");
     expect(html).toContain("const author = escapeHtml(item.author || 'Unknown author');");
     expect(html).toContain("const url = escapeHtml(item.url);");
-    expect(html).toContain("const key = escapeHtml(item.key);");
+    expect(html).toContain('importSourceBook(provider.id, item.key, button)');
+    expect(html).not.toContain('onclick="importSourceBook(');
     expect(html).toContain("isDiscovery ? ");
     expect(html).toContain('noopener noreferrer nofollow');
     expect(html).toContain("body: JSON.stringify({ key: key })");
@@ -107,3 +108,89 @@ describe("Sources UI static contract", () => {
     expect(loader).toContain("if (!discoverSourcesState.sources.some(s => s.id === discoverFilter.source) && discoverFilter.source !== 'all')");
   });
 });
+// Run SOURCE_UI_BROWSER=1 bun test ./source-ui.test.ts with local Playwright and Chrome.
+if (process.env.SOURCE_UI_BROWSER === '1') {
+  for (const width of [390, 1280]) it('public catalog actions at ' + width, async () => {
+    const { chromium } = await import(process.env.PLAYWRIGHT_PATH || 'playwright');
+    const browser = await chromium.launch({ channel: 'chrome' });
+    try {
+      const page = await browser.newPage({ viewport: { width, height: 844 } });
+      page.setDefaultTimeout(2000);
+      const part = (start: string, end: string) => html.slice(html.indexOf(start), html.indexOf(end, html.indexOf(start)));
+      const body = part('<style>', '</style>') + '</style>' + part('<div id="sourceFeedPanel"', '<!-- Discover Card Grid') +
+        '<script>const discoverSourcesState={feedSeq:0,sources:[{id:"openlibrary",kind:"discovery"},{id:"gutenberg",kind:"epub"},{id:"archive",kind:"epub"}]}; function showToast(){} function loadBooks(){}' +
+        part('function setHtml(', 'function svgIcon(') + part('function sourceFeedLabelById(', 'async function setDiscoverSourceFilter(') + '</script>';
+      const title = "A & B's <em>Book</em>";
+      const key = "x');alert(1);//";
+      const feeds: string[] = [], posts: string[] = [];
+      let result: any = { success: true, bookId: 7, duplicate: true };
+      let stage = '', unavailable = false;
+      await page.route('**/*', async route => {
+        const req = route.request(), url = new URL(req.url()), id = url.pathname.split('/')[3];
+        if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body });
+        if (url.pathname.endsWith('/import')) {
+          posts.push(id + ':' + req.postData());
+          if (stage === 'lost') return route.abort();
+          if (stage === 'mismatch') return route.fulfill({status:409,json:{ok:false,stage:'Calibre',error:'Catalog mismatch. Check the library before retrying.'}});
+          if (stage) return route.fulfill({status: 502, json: {ok:false, stage, error:'https://private.invalid/?secret=hidden'}});
+          return route.fulfill({json:{ok:true,result}});
+        }
+        if (url.pathname.endsWith('/feed')) {
+          if (url.search) feeds.push(id + ':' + url.searchParams.get('q'));
+          if (unavailable && id === 'archive') return route.fulfill({status:503});
+          return route.fulfill({json:{items:[{key:url.search ? key : "normal",title,url:'https://example.org/',source:'wrong'}]}});
+        }
+        return route.abort();
+      });
+      await page.goto('https://fixture.invalid/');
+      const load = (id: string) => page.evaluate(id => (window as any).loadSourceFeed(id), id);
+      const grid = page.locator('#sourceFeedGrid');
+      const click = (label: string) => grid.getByRole('button',{name:label,exact:true}).first().click();
+      const wait = (label: string) => grid.getByText(label,{exact:true}).first().waitFor();
+      await load('gutenberg');
+      await click('Import');
+      await page.waitForFunction(() => document.querySelector('button')?.textContent !== 'Importing…');
+      expect(await grid.locator('button').innerText()).toBe('Already in Library');
+      await load('archive');
+      for (const bookId of [null, undefined, 0, -1, 1.5, '7']) {
+        result = {success:true,duplicate:false,bookId};
+        await click(bookId === null ? 'Import' : 'Retry');
+        await wait('Retry');
+        expect(await grid.innerText()).toContain('Calibre');
+      }
+      for (stage of ['Download','EPUB Validation','Calibre','lost']) {
+        await click('Retry');
+        await wait('Retry');
+        expect(await grid.innerText()).toContain(stage === 'lost' ? 'status unknown' : stage);
+        expect(await grid.innerText()).not.toContain('private.invalid');
+      }
+      stage = 'mismatch'; await click('Retry'); await wait('Retry');
+      expect(await grid.innerText()).toContain('Catalog mismatch');
+      stage = ''; result = {success:true,duplicate:false,bookId:8};
+      await click('Retry'); await wait('Imported');
+      posts.length = 0;
+      await load('openlibrary');
+      await wait('Discovery Only · No direct EPUB');
+      expect(await grid.locator('em').count()).toBe(0);
+      await click('Find EPUB');
+      await wait('Import');
+      expect(feeds.sort()).toEqual(['archive:'+title,'gutenberg:'+title]);
+      expect(posts).toEqual([]);
+      expect(await grid.locator('button').count()).toBe(2);
+      for (const i of [0,1]) await grid.locator('button').nth(i).click();
+      await grid.getByText('Imported',{exact:true}).nth(1).waitFor();
+      expect(posts.sort()).toEqual(['archive','gutenberg'].map(id => id + ':' + JSON.stringify({key})));
+      unavailable = true;
+      await load('openlibrary'); await click('Find EPUB'); await wait('Import');
+      expect(await page.locator('#sourceFeedState').innerText()).toContain('archive');
+      expect(await grid.locator('button').count()).toBe(1);
+      feeds.length = 0;
+      await page.evaluate('discoverSourcesState.sources.pop(); void 0');
+      await load('openlibrary'); await click('Find EPUB'); await wait('Import');
+      expect(feeds).toEqual(['gutenberg:' + title]);
+      await page.evaluate('Promise.all([findSourceEpub("late"), loadSourceFeed("openlibrary")])');
+      await wait('Find EPUB');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    } finally { await browser.close(); }
+  }, 20000);
+}
