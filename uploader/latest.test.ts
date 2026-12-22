@@ -20,6 +20,7 @@ function fixture() {
     uncertain: false,
     labels: ["Volume 1", "Volume 3"],
     other: [] as string[],
+    aside: "",
   };
   const fetch = async (url: string, init?: RequestInit) => {
     if (url === "https://api.telegram.org/botfixture/sendMessage") {
@@ -44,7 +45,7 @@ function fixture() {
     return new Response(
       '<script type="application/ld+json">' +
         JSON.stringify({ name: "DanMachi", hasPart }) +
-        "</script>",
+        "</script>" + state.aside,
     );
   };
   const options = {
@@ -58,6 +59,34 @@ function fixture() {
   };
   return { state, options, tracker: createTracker(options) };
 }
+
+test("Lnori ignores suggested books outside the series inventory", async () => {
+  const { state: s, tracker: t } = fixture();
+  s.enabled = ["lnori"];
+  await t.tick();
+  s.aside = '<aside><a href="/book/880/volume-9">Unrelated Series Volume 9</a></aside>';
+  await t.tick();
+  expect(s.sent).toEqual([]);
+  const r = await t.read(true);
+  expect(r.staleSources).toEqual([]);
+  expect(r.tracked[0].missing).toEqual([3]);
+});
+
+test("opaque Lnori replacement preserves verified gaps and delays alerts until recovery", async () => {
+  const { state: s, tracker: t } = fixture();
+  s.enabled = ["lnori"];
+  await t.tick();
+  s.other = ["Volume 1", "Unknown", "Volume 4"];
+  await t.tick();
+  expect(s.sent).toEqual([]);
+  const r = await t.read(true);
+  expect(r.staleSources).toEqual(["lnori"]);
+  expect(r.tracked[0].missing).toEqual([3]);
+  s.other = ["Volume 1", "Volume 3", "Volume 4", "Bonus", "Fanbook Volume 7"];
+  await t.tick();
+  expect(s.sent).toHaveLength(1);
+  expect(s.sent[0]).toContain("Volume 4");
+});
 
 test("both fresh inventories, shared refresh, TTL, stale retention and disabled source", async () => {
   const { state: s, tracker: t } = fixture();
@@ -417,4 +446,127 @@ test("real catalog maps both providers and claims survive closing and reopening 
   } finally {
     unlinkSync(filename);
   }
+});
+for (const unit of ["Year", "Season", "Part"])
+  test(
+    unit + " canonical claims and ownership span parent and dedicated listings without merging siblings",
+    async () => {
+      const { state: s, options } = fixture();
+      const title = "Classroom of the Elite";
+      const dedicated = title + " - " + unit + " 2";
+      const sibling = title + " - " + unit + " 3";
+      s.books = [{ title: title + " " + unit + " 2 Volume 1", series: dedicated }];
+      const volumes = [1];
+      const inputs = {
+        ...options,
+        catalog: {
+          elscioneFolders: [title, dedicated, sibling],
+          lnoriSeries: [{ id: 4557, slug: "classroom-of-the-elite" }],
+        },
+        fetch: async (url: string, init?: RequestInit) => {
+          if (url.includes("telegram")) return options.fetch(url, init);
+          s.calls.push(url);
+          if (url.includes("lnori")) {
+            const hasPart = ["", unit + " 2 ", unit + " 3 "].flatMap((prefix, index) =>
+              volumes.map((n) => ({
+                url:
+                  "/book/" +
+                  (100 * index + n) +
+                  "/classroom-of-the-elite-" +
+                  prefix.toLowerCase().replaceAll(" ", "-") +
+                  "volume-" +
+                  n,
+              })),
+            );
+            return new Response(
+              '<script type="application/ld+json">' +
+                JSON.stringify({ name: title, hasPart }) +
+                "</script>",
+            );
+          }
+          return Response.json({ items: volumes.map((n) => ({ href: "Volume%20" + n + ".epub" })) });
+        },
+      };
+      const tracker = createTracker(inputs);
+      await tracker.tick();
+      expect(s.sent).toHaveLength(0);
+      expect(s.calls.some((url) => url.includes("lnori.com"))).toBe(true);
+      volumes.push(2);
+      await tracker.tick();
+      expect(s.sent).toHaveLength(1);
+      expect(s.sent[0]).toContain(unit + " 2");
+      expect((await tracker.read(true)).tracked.map((r) => r.missing)).toEqual([[2], [2]]);
+      s.books.push(
+        { series: title, title: title + " " + unit + " 2 Volume 2" },
+        { series: title, title: title + " Volume 1" },
+        { series: sibling, title: title + " " + unit + " 3 Volume 1" },
+      );
+      await createTracker(inputs).tick();
+      expect(s.sent).toHaveLength(1);
+      s.books.push({ series: dedicated, title: "Volume 3" });
+      volumes.push(3);
+      const restarted = createTracker(inputs);
+      await restarted.tick();
+      expect(s.sent).toHaveLength(3);
+      expect(s.sent.filter((text) => text.includes(unit + " 3"))).toHaveLength(1);
+      expect((await restarted.read(true)).tracked.filter((r) => r.title.includes(unit + " 2"))).toEqual(
+        [],
+      );
+      await createTracker(inputs).tick();
+      expect(s.sent).toHaveLength(3);
+    },
+  );
+test("review Year 2 shared series vs dedicated folder", async () => {
+  const { state: s, options } = fixture();
+  const title = "Classroom of the Elite";
+  s.books = [
+    { title: title + " Volume 1", series: title },
+    { title: title + " Year 2 Volume 1", series: title + " - Year 2" },
+  ];
+  let n = 1;
+  const t = createTracker({
+    ...options,
+    catalog: undefined,
+    fetch: async (url, init) => {
+      if (url.includes("telegram")) return options.fetch(url, init);
+      if (url.includes("lnori"))
+        return new Response(
+          '<script type="application/ld+json">' +
+            JSON.stringify({
+              name: title,
+              hasPart: Array.from({ length: n }, (_, i) => ({
+                url: `/book/${101 + i}/classroom-of-the-elite-year-2-volume-${i + 1}`,
+              })),
+            }) +
+            "</script>",
+        );
+      return Response.json({
+        items: Array.from({ length: url.includes("Year") ? n : 1 }, (_, i) => ({
+          href: `Volume%20${i + 1}.epub`,
+        })),
+      });
+    },
+  });
+  await t.tick();
+  n = 2;
+  await t.tick();
+  expect(s.sent[0]).toContain("Year 2");
+  expect(s.sent).toHaveLength(1);
+});
+test("known Lnori long series title accepts short Bookworm links and rejects spin-offs", async () => {
+  const { state: s, options } = fixture();
+  s.enabled = ["lnori"];
+  s.books = [{ title: "Ascendance of a Bookworm Volume 1", series: "Ascendance of a Bookworm" }];
+  const html =
+    '        <!DOCTYPE html>\n        <html>\n        <head>\n          <title>Ascendance of a Bookworm | Lnori</title>\n          <script type="application/ld+json">\n          {\n            "@context": "https://schema.org",\n            "@type": "Book",\n            "name": "Ascendance of a Bookworm: I’ll Do Anything to Become a Librarian!",\n            "author": {\n              "@type": "Person",\n              "name": "Kazuki Miya"\n            },\n            "genre": "comedy, fantasy, isekai",\n            "hasPart": [\n              {\n                "@type": "Book",\n                "name": "Volume 1",\n                "position": "1",\n                "url": "https://lnori.com/book/14185/ascendance-of-a-bookworm-volume-1"\n              },\n              {\n                "@type": "Book",\n                "name": "Volume 2",\n                "position": "2",\n                "url": "https://lnori.com/book/14359/ascendance-of-a-bookworm-volume-2"\n              }\n            ]\n          }\n          </script>\n        </head>\n        <body>\n          <a href="/book/14185/ascendance-of-a-bookworm-volume-1">Vol 1</a>\n          <a href="/book/14359/ascendance-of-a-bookworm-volume-2">Vol 2</a>\n        </body>\n        </html>' +
+    '<a href="/book/999/ascendance-of-a-bookworm-fanbook-volume-7">No</a>';
+  const t = createTracker({
+    ...options,
+    catalog: undefined,
+    fetch: async (url) => {
+      if (!url.includes("/4239/")) return new Response("offline", { status: 503 });
+      return new Response(html);
+    },
+  });
+  expect((await t.read()).tracked.map((r) => r.missing)).toEqual([[2]]);
 });

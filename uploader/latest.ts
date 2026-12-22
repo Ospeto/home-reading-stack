@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import catalog from "./discover-catalog.json";
+import { KNOWN_TITLE_TO_LNORI } from "./discover";
 import { extractElscioneManifest, extractVolumeNumberFromFilename } from "./elscione";
 import { extractManifestFromHtml, fetchLnoriHtml, parseLnoriUrl } from "./lnori";
 import { aliasLookupMap, normalizeTitleForMatch as normalize, seriesEligibility } from "./novel-aliases";
@@ -45,10 +46,18 @@ export function alertConfig(env: Record<string, string | undefined>) {
     : null;
 }
 
+const mappedTitles = new Map<string, string>();
+for (const [name, { slug }] of Object.entries(KNOWN_TITLE_TO_LNORI)) {
+  const full = normalize(slug);
+  if (aliasLookupMap.has(name) && full.startsWith(name + " ") && !aliasLookupMap.has(full))
+    mappedTitles.set(full, name);
+}
+
 function identity(title: string) {
   const normalized = normalize(title);
   const suffix = normalized.match(/ (?:part|year|season) \d+$/)?.[0] ?? "";
-  const base = normalized.slice(0, normalized.length - suffix.length);
+  const raw = normalized.slice(0, normalized.length - suffix.length);
+  const base = mappedTitles.get(raw) ?? raw;
   return [base, ...(aliasLookupMap.get(base) ?? [])].sort()[0] + suffix;
 }
 
@@ -81,6 +90,22 @@ function localKey(key: VolumeKey, title: string) {
   return normalize(title).endsWith(" " + suffix) ? { ...key, namespace: "main" } : key;
 }
 
+function layout(id: string) {
+  const match = id.match(/ (year|season|part) (\d+)$/);
+  return match
+    ? { base: id.slice(0, match.index), ns: match[1] + ":" + Number(match[2]) }
+    : { base: id, ns: "main" };
+}
+
+function canonicalKey(id: string, key: VolumeKey) {
+  const { ns } = layout(id);
+  return key.namespace === "main" ? { ...key, namespace: ns } : key;
+}
+
+function tracks(library: Set<string> | undefined, ns: string) {
+  return !!library && (library.has(ns) || (ns.startsWith("part:") && library.has("main")));
+}
+
 function holdings(books: Book[]) {
   const owned = new Map<string, Set<string>>();
   for (const b of books) {
@@ -88,10 +113,14 @@ function holdings(books: Book[]) {
     const series = b.series || (prefix !== b.title ? prefix : "");
     if (!series || !seriesEligibility(series)(b.title)) continue;
     const id = identity(series);
-    const keys = owned.get(id) ?? new Set<string>();
-    for (const key of resolveCalibreVolumeKeys({ ...b, seriesIndex: b.series_index }))
-      keys.add(keyOf(localKey(key, series)));
-    if (keys.size) owned.set(id, keys);
+    const { base } = layout(id);
+    const keys = owned.get(base) ?? new Set<string>();
+    for (const key of resolveCalibreVolumeKeys({ ...b, seriesIndex: b.series_index })) {
+      const canonical = canonicalKey(id, key);
+      keys.add(canonical.namespace);
+      keys.add(keyOf(canonical));
+    }
+    if (keys.size) owned.set(base, keys);
   }
   return owned;
 }
@@ -123,11 +152,13 @@ async function inventory(s: Series, fetch: Transport | undefined, signal: AbortS
       /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
     )) {
       const schema = JSON.parse(match[1]);
-      if (!Array.isArray(schema?.hasPart)) continue;
+      if (!Array.isArray(schema?.hasPart) || typeof schema.name !== "string" || identity(schema.name) !== s.id)
+        continue;
       for (const part of schema.hasPart) {
         const url = new URL(part?.url, "https://lnori.com");
-        if (url.origin !== "https://lnori.com" || !/^\/book\/\d+\//.test(url.pathname))
+        if (url.origin !== "https://lnori.com" || !/^\/book\/\d+\/[^/]+\/?$/.test(url.pathname))
           throw Error("Untrusted book");
+        parts.set(url.pathname, 0);
         if (
           typeof part.datePublished === "string" &&
           /^\d{4}-\d{2}-\d{2}(T|$)/.test(part.datePublished)
@@ -136,7 +167,7 @@ async function inventory(s: Series, fetch: Transport | undefined, signal: AbortS
         }
       }
     }
-    labels = m.volumePaths.map((path) => {
+    labels = [...parts.keys()].map((path) => {
       const slug = path.match(/^\/book\/\d+\/([^/?#]+)/)?.[1];
       if (!slug) throw Error("Incomplete listing");
       const label = decodeURIComponent(slug).replace(/[-_]/g, " ");
@@ -146,11 +177,19 @@ async function inventory(s: Series, fetch: Transport | undefined, signal: AbortS
     });
   }
   const eligible = seriesEligibility(s.title);
+  const mapped = mappedTitles.get(normalize(s.title));
+  const alternate = mapped && seriesEligibility(mapped);
   const keys = new Map<string, Entry>();
   for (const label of labels) {
-    if (!eligible(label)) continue;
     const raw = label.replace(/\.epub$/i, "").replace(/[-_]/g, " ");
     const explicit = /(?:\b(?:vol(?:ume)?|v|book|bk)\.?\s*(?:\d|[ivx]+\b)|#\s*\d)/i.test(raw);
+    if (
+      s.source === "lnori" &&
+      !explicit &&
+      !/\b(?:bonus|extras?|fan ?books?|(?:side|short) stor(?:y|ies)|art ?books?|illustrations?|(?:year|part|season) \d+$)\b/i.test(raw)
+    )
+      throw Error("Unverified series member");
+    if (!eligible(label) && !(alternate && alternate(label))) continue;
     const bare = raw.match(/^(.*?)\b\d+(?:\.\d+)?\s*$/);
     if (
       !explicit &&
@@ -223,14 +262,19 @@ export function createTracker(options: Options) {
     const queues: Series[][] = [];
     for (const provider of providers.filter((p) => enabled.includes(p))) {
       const all = catalogRows.filter((s) => s.source === provider);
-      const tracked = all.filter((s) => owned.has(s.id));
+      const isTracked = (s: Series) => {
+        const { base, ns } = layout(s.id);
+        const library = owned.get(base);
+        return ns === "main" ? !!library : !!library?.has(ns);
+      };
+      const tracked = all.filter(isTracked);
       const work = batch(
         (periodic ? "timer/" : "owned/") + provider,
         tracked,
         periodic ? 12 : 4,
       ).slice();
       if (!periodic) {
-        const others = all.filter((s) => !owned.has(s.id));
+        const others = all.filter((s) => !isTracked(s));
         work.push(...batch("catalog/" + provider, others, 4, 2));
         work.unshift(...all.filter((s) => visible.has(s.url)));
       }
@@ -271,11 +315,13 @@ export function createTracker(options: Options) {
       const data = values.get(s.url);
       if (!data) continue;
       checkedAt = Math.max(checkedAt ?? 0, data.checked);
-      const library = owned.get(s.id);
+      const library = owned.get(layout(s.id).base);
       const namespaces = new Set(data.keys.map((k) => k.namespace));
       for (const ns of namespaces) {
         const keys = data.keys.filter((k) => k.namespace === ns);
-        const missing = keys.filter((k) => !library?.has(keyOf(k))).map((k) => k.volume);
+        const missing = keys
+          .filter((k) => !library?.has(keyOf(canonicalKey(s.id, k))))
+          .map((k) => k.volume);
         const recent = keys.filter(
           (k) => data.history[keyOf(k)] > 0 && now() - data.history[keyOf(k)] < 7 * 86400000,
         );
@@ -290,7 +336,7 @@ export function createTracker(options: Options) {
           newVolumes: recent.map((k) => k.volume),
           updatedAt: null,
         };
-        if (library && missing.length)
+        if (tracks(library, canonicalKey(s.id, keys[0]).namespace) && missing.length)
           tracked.push({ ...row, newVolumes: row.newVolumes.filter((v) => missing.includes(v)) });
         const observed = recent.sort(
           (a, b) => data.history[keyOf(b)] - data.history[keyOf(a)] || b.volume - a.volume,
@@ -350,16 +396,18 @@ export function createTracker(options: Options) {
     const established = (s: Series) => Number(!!known.get(JSON.stringify([s.id, s.source])));
     const ordered = [...results].sort(([a], [b]) => established(b) - established(a));
     for (const [s, keys] of ordered) {
-      const library = current.get(s.id);
+      const { base } = layout(s.id);
+      const library = current.get(base);
       if (!library || !options.enabled().includes(s.source)) continue;
       const additions = db.transaction(() => {
         const baseline = claim.run(JSON.stringify([s.id, s.source])).changes;
-        return keys.filter(
-          (k) =>
-            claim.run(JSON.stringify([s.id, k.namespace, k.volume])).changes &&
-            !baseline &&
-            !library.has(keyOf(k)),
-        );
+        return keys.filter((k) => {
+          const canonical = canonicalKey(s.id, k);
+          const fresh = claim.run(JSON.stringify([base, canonical.namespace, canonical.volume])).changes;
+          return (
+            fresh && !baseline && tracks(library, canonical.namespace) && !library.has(keyOf(canonical))
+          );
+        });
       })();
       for (const k of additions) {
         const text =
